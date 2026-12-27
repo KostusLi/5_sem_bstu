@@ -1,0 +1,1777 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Медицинская клиника — Oracle 26ai In-Memory</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f4f7f9;
+        }
+
+        .navbar-brand {
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+
+        .card {
+            border: none;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            border-radius: 10px;
+        }
+
+        .badge-AVAILABLE {
+            background-color: #198754;
+        }
+
+        .badge-BOOKED {
+            background-color: #0d6efd;
+        }
+
+        .badge-COMPLETED {
+            background-color: #6c757d;
+        }
+
+        .badge-CANCELLED {
+            background-color: #dc3545;
+        }
+
+        .badge-EXPIRED {
+            background-color: #6c757d;
+        }
+
+        .badge-NO_SHOW {
+            background-color: #8b4c25;
+        }
+
+        .badge-PAID {
+            background-color: #198754;
+        }
+
+        .badge-UNPAID {
+            background-color: #fd7e14;
+        }
+
+        pre.json-box {
+            background: #1e1e2e;
+            color: #a6e3a1;
+            padding: 14px;
+            border-radius: 8px;
+            max-height: 360px;
+            overflow: auto;
+            font-size: 0.85rem;
+        }
+
+        .table-scroll {
+            max-height: 440px;
+            overflow-y: auto;
+        }
+
+        .slot-list {
+            container-type: inline-size;
+        }
+
+            .slot-list td {
+                overflow-wrap: anywhere;
+            }
+
+        .slot-actions {
+            display: flex;
+            flex-direction: column;
+            gap: .4rem;
+            min-width: 10.5rem;
+        }
+
+            .slot-actions:empty {
+                display: none;
+            }
+
+        @container (max-width: 720px) {
+            .slot-list table, .slot-list tbody {
+                display: block;
+            }
+
+            .slot-list thead {
+                display: none;
+            }
+
+            .slot-list tr {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                border-bottom: 2px solid #adb5bd;
+                padding: .5rem 0;
+            }
+
+            .slot-list td::before {
+                content: attr(data-label);
+                display: block;
+                font-size: .75rem;
+                color: #495057;
+            }
+
+            .slot-list td:last-child {
+                grid-column: 1 / -1;
+            }
+
+            .slot-actions {
+                min-width: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm mb-4">
+        <div class="container-fluid px-4">
+            <span class="navbar-brand">АИС «Медицинская клиника» (Oracle 26ai In-Memory) <small class="fs-6">· UI 2.4</small></span>
+            <div id="userBar" class="d-none d-flex align-items-center text-white gap-3">
+                <span id="userInfoBadge" class="badge bg-light text-dark fs-6"></span>
+                <button class="btn btn-sm btn-outline-light" onclick="logout()">Выйти</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid px-4">
+        <div id="alertBox" class="alert d-none" role="alert"></div>
+
+        <div id="loginView" class="row justify-content-center mt-5">
+            <div class="col-md-5">
+                <div class="card p-4">
+                    <h4 class="mb-3 text-center">Авторизация в системе</h4>
+                    <p class="text-muted small text-center mb-3">Вызов хранимой процедуры <code>PKG_COMMON.authenticate_user</code> (SHA-256)</p>
+                    <div class="mb-3">
+                        <label class="form-label">Логин</label>
+                        <input type="text" id="loginInput" class="form-control" value="admin">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Пароль</label>
+                        <input type="password" id="passwordInput" class="form-control" autocomplete="current-password">
+                        <label class="form-check mt-2"><input type="checkbox" class="form-check-input" id="showLoginPassword" onchange="document.getElementById('passwordInput').type = this.checked ? 'text' : 'password'"> Показать пароль</label>
+                    </div>
+                    <button class="btn btn-primary w-100 mb-3" onclick="doLogin()">Войти в систему</button>
+
+                    <hr>
+                    <div class="text-muted small mb-2 text-center">Выберите роль для заполнения логина и пароля</div>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-outline-dark btn-sm w-100" onclick="fillDemoLogin('admin')">Главный админ</button>
+                        <button class="btn btn-outline-primary btn-sm w-100" onclick="fillDemoLogin('doctor1')">Врач (doctor1)</button>
+                        <button class="btn btn-outline-success btn-sm w-100" onclick="fillDemoLogin('registrar1')">Регистратор</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="mainView" class="d-none">
+            <ul class="nav nav-tabs mb-3" id="navTabs"></ul>
+
+            <div id="tab-common-pricelist" class="tab-pane-custom d-none">
+                <div class="card p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="mb-0">Актуальный справочник медицинских услуг (<code>PKG_COMMON.get_pricelist</code>)</h5>
+                        <div class="d-flex gap-2">
+                            <select id="commonPriceSpecFilter" class="form-select form-select-sm" style="width:240px" onchange="loadCommonPricelist()"></select>
+                            <button class="btn btn-sm btn-primary" onclick="loadCommonPricelist()">Обновить</button>
+                        </div>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="table table-hover table-sm align-middle">
+                            <thead class="table-light"><tr><th>ID</th><th>Специальность</th><th>Название услуги</th><th>Цена (BYN)</th></tr></thead>
+                            <tbody id="commonPricelistBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-common-schedule" class="tab-pane-custom d-none">
+                <div class="card p-3">
+                    <h5>Общее расписание работы врачей клиники (<code>PKG_COMMON.get_general_schedule</code>)</h5>
+                    <div class="row g-2 mb-3 align-items-end">
+                        <div class="col-md-2"><label class="form-label small">Дата с</label><input type="date" id="schFrom" class="form-control form-control-sm" value="2026-11-23"></div>
+                        <div class="col-md-2"><label class="form-label small">Дата по</label><input type="date" id="schTo" class="form-control form-control-sm" value="2026-11-27"></div>
+                        <div class="col-md-3"><label class="form-label small">Специальность</label><select id="schSpec" class="form-select form-select-sm"></select></div>
+                        <div class="col-md-2">
+                            <label class="form-label small">Статус слота</label>
+                            <select id="schStatus" class="form-select form-select-sm">
+                                <option value="">Все статусы</option>
+                                <option value="AVAILABLE">Свободен</option>
+                                <option value="BOOKED">Забронирован</option>
+                                <option value="COMPLETED">Завершён</option>
+                                <option value="EXPIRED">Истек</option>
+                                <option value="NO_SHOW">Неявка</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2"><button class="btn btn-sm btn-primary w-100" onclick="loadGeneralSchedule()">Показать слоты</button></div>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="table table-sm table-hover align-middle">
+                            <thead class="table-light"><tr><th>ID слота</th><th>Дата и время</th><th>Каб.</th><th>Специальность</th><th>Врач</th><th>Статус</th><th>Пациент</th></tr></thead>
+                            <tbody id="generalScheduleBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-common-profile" class="tab-pane-custom d-none">
+                <div class="card p-4" style="max-width:500px">
+                    <h5>Профиль сотрудника и смена пароля (<code>PKG_COMMON.change_password</code>)</h5>
+                    <div class="mb-2"><strong>Логин:</strong> <span id="profLogin"></span></div>
+                    <div class="mb-2"><strong>ФИО:</strong> <span id="profName"></span></div>
+                    <div class="mb-3"><strong>Роль СУБД:</strong> <span id="profRole"></span></div>
+                    <div class="mb-2"><label for="oldPass" class="form-label small">Текущий пароль</label><input type="password" id="oldPass" class="form-control form-control-sm" autocomplete="current-password"></div>
+                    <div class="mb-3"><label class="form-label small">Новый пароль</label><input type="password" id="newPass" class="form-control form-control-sm" autocomplete="new-password"></div>
+                    <label class="form-check mb-3"><input type="checkbox" id="showProfilePasswords" class="form-check-input" onchange="toggleProfilePasswords()"> Показать оба пароля</label>
+                    <button class="btn btn-primary btn-sm" onclick="changePassword()">Изменить пароль</button>
+                </div>
+            </div>
+
+            <div id="tab-admin-staff" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="card p-3">
+                            <h6 id="stFormTitle">Добавить сотрудника (<code>PKG_ADMIN.add_staff_user</code>)</h6>
+                            <input type="hidden" id="stEditUserId">
+                            <div class="mb-2">
+                                <label class="form-label small">Роль</label>
+                                <select id="stRole" class="form-select form-select-sm" onchange="toggleStaffSpec()">
+                                    <option value="DOCTOR">DOCTOR (Врач)</option>
+                                    <option value="REGISTRAR">REGISTRAR (Регистратор)</option>
+                                </select>
+                            </div>
+                            <div class="mb-2"><label class="form-label small">Логин</label><input id="stLogin" maxlength="50" class="form-control form-control-sm" placeholder="doctor21"></div>
+                            <div class="mb-2"><label class="form-label small">Пароль</label><input id="stPass" type="password" class="form-control form-control-sm" value="Doc!Clinic#2026" autocomplete="new-password"></div>
+                            <div class="mb-2"><label class="form-label small">ФИО</label><input id="stName" maxlength="150" class="form-control form-control-sm" placeholder="Петров Сергей Игоревич"></div>
+                            <div class="mb-2"><label class="form-label small">Телефон</label><input id="stPhone" type="tel" maxlength="30" class="form-control form-control-sm" placeholder="+375291112233"></div>
+                            <div class="mb-2" id="stSpecBox"><label class="form-label small">Специальность врача</label><select id="stSpec" class="form-select form-select-sm"></select></div>
+                            <div class="mb-3 d-none" id="stActiveBox">
+                                <label class="form-label small">Статус учётной записи</label>
+                                <select id="stActive" class="form-select form-select-sm">
+                                    <option value="1">1 — Активна</option>
+                                    <option value="0">0 — Заблокирована</option>
+                                </select>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button id="stSubmitBtn" class="btn btn-success btn-sm w-100" onclick="saveStaff()">Создать учётную запись</button>
+                                <button class="btn btn-outline-secondary btn-sm" onclick="resetStaffForm()">Сброс</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card p-3">
+                            <div class="d-flex justify-content-between mb-2">
+                                <h6>Список учётных записей сотрудников (<code>PKG_ADMIN.get_staff_list</code>)</h6>
+                                <button class="btn btn-sm btn-outline-primary" onclick="loadStaff()">Обновить</button>
+                            </div>
+                            <div class="table-scroll">
+                                <table class="table table-sm table-hover align-middle">
+                                    <thead class="table-light"><tr><th>ID</th><th>Логин</th><th>Роль</th><th>ФИО</th><th>Специальность</th><th>Статус</th><th>Действия</th></tr></thead>
+                                    <tbody id="staffBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-admin-services" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="card p-3">
+                            <h6>Добавить / Изменить услугу (<code>PKG_ADMIN</code>)</h6>
+                            <input type="hidden" id="srvEditId">
+                            <div class="mb-2"><label class="form-label small">Специальность</label><select id="srvSpec" class="form-select form-select-sm"></select></div>
+                            <div class="mb-2"><label class="form-label small">Название услуги</label><input id="srvName" maxlength="200" class="form-control form-control-sm" placeholder="УЗИ диагностика"></div>
+                            <div class="mb-3"><label class="form-label small">Цена (BYN)</label><input id="srvPrice" type="number" min="0" max="99999999.99" step="0.01" class="form-control form-control-sm" value="55.00"></div>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-success btn-sm w-100" onclick="saveService()">Сохранить услугу</button>
+                                <button class="btn btn-outline-secondary btn-sm" onclick="resetServiceForm()">Сброс</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card p-3">
+                            <h6>Прайс-лист клиники (Редактирование и удаление)</h6>
+                            <div class="table-scroll">
+                                <table class="table table-sm table-hover align-middle">
+                                    <thead class="table-light"><tr><th>ID</th><th>Специальность</th><th>Услуга</th><th>Цена (BYN)</th><th>Действия</th></tr></thead>
+                                    <tbody id="adminServicesBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-admin-analytics" class="tab-pane-custom d-none">
+                <div class="card p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="mb-0">Аналитика</h5>
+                        <span id="reportTimerBadge" role="status">Время: — мс</span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <button class="btn btn-primary btn-sm" onclick="runFinancialReport()">1. Финансовый отчёт по специальностям (2024–2026)</button>
+                        <button class="btn btn-info btn-sm text-white" onclick="runWorkloadReport()">2. Загруженность врачей (2023–2026)</button>
+                        <button class="btn btn-warning btn-sm" onclick="runTrendsReport()">3. Прогноз популярности услуг (2024 vs 2025)</button>
+                        <button class="btn btn-outline-primary btn-sm" id="compareWorkload" onclick="runWorkloadReport(true)">4. Сравнение In-Memory</button>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="table table-sm table-bordered table-striped align-middle">
+                            <thead class="table-dark" id="analyticsHead"></thead>
+                            <tbody id="analyticsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-admin-json" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <div class="card p-3">
+                            <h6>Экспорт данных в формат JSON (<code>PKG_JSON_IO</code>)</h6>
+                            <p class="small text-muted">Серверная директория Oracle: <code>DIR_CLINIC_JSON (/tmp)</code></p>
+                            <div class="d-grid gap-2 mb-3">
+                                <button class="btn btn-primary btn-sm" onclick="exportPricelistJson()">1. Экспорт прайс-листа в JSON</button>
+                                <div class="row g-2">
+                                    <div class="col-6"><label class="form-label small" for="medExportFrom">Дата визита с</label><input type="date" class="form-control form-control-sm" id="medExportFrom"></div>
+                                    <div class="col-6"><label class="form-label small" for="medExportTo">Дата визита по</label><input type="date" class="form-control form-control-sm" id="medExportTo"></div>
+                                </div>
+                                <button class="btn btn-secondary btn-sm" onclick="exportMedcardsJson()">2. Экспорт медкарт (JSON OSON) в JSON</button>
+                                <button class="btn btn-outline-success btn-sm" onclick="importFromFileJson()">3. Импорт из файла сервера (pricelist_export.json)</button>
+                            </div>
+                            <hr>
+                            <h6>Импорт услуг</h6>
+                            <fieldset id="importEditor">
+                                <label class="form-label small" for="priceFile">Заполнить форму из файла JSON</label>
+                                <input id="priceFile" type="file" accept=".json,application/json" class="form-control form-control-sm mb-2" onchange="loadJsonFileFromPc(this)">
+                                <datalist id="importSpecialties"></datalist>
+                                <template id="importRowTemplate">
+                                    <div class="border rounded p-2 mb-2">
+                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                            <strong class="small"></strong>
+                                            <button type="button" class="btn btn-outline-danger btn-sm">Удалить</button>
+                                        </div>
+                                        <label class="form-label small w-100">
+                                            Специальность
+                                            <input class="form-control form-control-sm" list="importSpecialties" placeholder="Выберите или введите новую" autocomplete="off">
+                                        </label>
+                                        <div class="row g-2">
+                                            <label class="col-sm-8 small">
+                                                Название услуги
+                                                <input class="form-control form-control-sm" placeholder="Например, ЭКГ">
+                                            </label>
+                                            <label class="col-sm-4 small">
+                                                Цена (BYN)
+                                                <input class="form-control form-control-sm" inputmode="decimal" placeholder="0,00">
+                                            </label>
+                                        </div>
+                                    </div>
+                                </template>
+                                <div id="importRows" style="max-height: 48vh; overflow-y: auto"></div>
+                                <div class="d-flex justify-content-between mb-2">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addImportRow()">+ Добавить услугу</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetImportRows()">Очистить</button>
+                                </div>
+                                <p class="small text-muted mb-2">При совпадении специальности и названия услуги её цена обновится.</p>
+                                <div id="importStatus" role="status" class="small"></div>
+                                <button type="button" class="btn btn-success btn-sm w-100" onclick="importCustomJson()">Импортировать услуги</button>
+                            </fieldset>
+                        </div>
+                    </div>
+                    <div class="col-md-7">
+                        <div class="card p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="mb-0">Содержимое JSON: <span id="jsonFileTitle" class="text-primary"></span></h6>
+                                <button class="btn btn-sm btn-outline-dark" onclick="downloadCurrentJson()">Скачать .json на ПК</button>
+                            </div>
+                            <pre id="jsonOutputBox" class="json-box">Нажмите кнопку экспорта слева для генерации и просмотра JSON...</pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-doctor-schedule" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <div class="card p-3">
+                            <h6>Моё персональное расписание (<code>PKG_DOCTOR.get_personal_schedule</code>)</h6>
+                            <div class="row g-2 mb-2 align-items-end">
+                                <div class="col-md-4"><label class="form-label small">Дата с</label><input type="date" id="docFrom" class="form-control form-control-sm" value="2026-11-01"></div>
+                                <div class="col-md-4"><label class="form-label small">Дата по</label><input type="date" id="docTo" class="form-control form-control-sm" value="2026-11-30"></div>
+                                <div class="col-md-4"><button class="btn btn-primary btn-sm w-100" onclick="loadDoctorSchedule()">Загрузить</button></div>
+                            </div>
+                            <div class="table-scroll">
+                                <table class="table table-sm table-hover align-middle">
+                                    <thead class="table-light"><tr><th>ID</th><th>Время слота</th><th>Каб.</th><th>Статус</th><th>Пациент</th><th>Действие</th></tr></thead>
+                                    <tbody id="docScheduleBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-5">
+                        <div class="card p-3">
+                            <h6>Оформление приёма<br>Пациент: <span id="activePatientName" class="text-primary">—</span></h6>
+                            <div class="mb-2 p-2 bg-light rounded">
+                                <div class="small fw-bold mb-1">1. Фиксация оказанных услуг (<code>PKG_DOCTOR.add_rendered_service</code>)</div>
+                                <div class="d-flex gap-2 mb-2">
+                                    <select id="docServiceSelect" class="form-select form-select-sm"></select>
+                                    <input type="number" id="docServiceQty" class="form-control form-control-sm" style="width:75px" value="1" min="1" max="999" step="1">
+                                    <button id="docAddServiceBtn" class="btn btn-sm btn-outline-primary" onclick="doctorAddService()" disabled>+ Услуга</button>
+                                </div>
+                                <ul id="renderedServicesList" class="list-group list-group-flush small"></ul>
+                            </div>
+
+                            <div class="small fw-bold mb-1">2. Запись в ЭМК и завершение приёма (<code>complete_appointment</code>)</div>
+                            <div class="mb-2"><label class="form-label small mb-0">Жалобы пациента</label><input id="docComplaints" maxlength="4000" class="form-control form-control-sm"></div>
+                            <div class="mb-2"><label class="form-label small mb-0">Диагноз (МКБ-10)</label><input id="docDiagnosis" maxlength="1000" class="form-control form-control-sm"></div>
+                            <div class="mb-2"><label class="form-label small mb-0">Назначения</label><input id="docPrescriptions" maxlength="4000" class="form-control form-control-sm"></div>
+                            <div id="visitAnalyses"></div>
+                            <button id="docCompleteBtn" class="btn btn-success btn-sm w-100" onclick="doctorCompleteAppointment()" disabled>Завершить приём и сохранить в ЭМК</button>
+                            <button id="docNoShowBtn" class="btn btn-outline-secondary btn-sm w-100 mt-2" onclick="doctorMarkNoShow()" hidden>Неявка</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-doctor-medcard" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="card p-3">
+                            <h6>Поиск пациента</h6>
+                            <div class="input-group input-group-sm mb-2">
+                                <input id="docPatSearch" class="form-control" placeholder="ФИО или ид. номер паспорта...">
+                                <button class="btn btn-primary" onclick="doctorSearchPatients()">Найти</button>
+                            </div>
+                            <div class="table-scroll">
+                                <table class="table table-sm table-hover">
+                                    <thead><tr><th>ID</th><th>ФИО</th><th>Ид. номер паспорта</th><th></th></tr></thead>
+                                    <tbody id="docPatientsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card p-3">
+                            <h6>Электронная медицинская карта (<code>PKG_DOCTOR.get_patient_medical_card</code>)</h6>
+                            <p id="medcardPatientName" class="fw-semibold mb-2" hidden></p>
+                            <div id="medcardContainer" class="table-scroll">
+                                <p class="text-muted small">Выберите пациента слева для просмотра истории болезни и результатов анализов...</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-reg-booking" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="card p-3 mb-3">
+                            <h6>Регистрация нового пациента (<code>PKG_REGISTRAR.register_patient</code>)</h6>
+                            <div class="mb-2"><label class="form-label small mb-0">ФИО пациента</label><input id="regPatName" maxlength="150" class="form-control form-control-sm" placeholder="Сидоров Илья Максимович"></div>
+                            <div class="mb-2"><label class="form-label small mb-0">Дата рождения</label><input id="regPatBirth" type="date" class="form-control form-control-sm" value="1995-04-12"></div>
+                            <div class="mb-2"><label class="form-label small mb-0">Телефон</label><input id="regPatPhone" type="tel" maxlength="30" class="form-control form-control-sm" placeholder="+375297776655"></div>
+                            <div class="mb-2">
+                                <label class="form-label small mb-0">Идентификационный номер паспорта</label>
+                                <input id="regPatPolicy" class="form-control form-control-sm text-uppercase" maxlength="14" placeholder="3120495A001PB3">
+                                <div class="form-text" style="font-size:0.75rem">14 символов (личный номер паспорта РБ)</div>
+                            </div>
+                            <button class="btn btn-success btn-sm w-100" onclick="registerPatient()">Зарегистрировать карточку</button>
+                        </div>
+                        <div class="card p-3">
+                            <h6>Поиск карточек пациентов</h6>
+                            <div class="input-group input-group-sm mb-2">
+                                <input id="regPatSearch" class="form-control" placeholder="ФИО или ид. номер паспорта...">
+                                <button class="btn btn-primary" onclick="loadRegistrarPatients()">Поиск</button>
+                            </div>
+                            <div class="table-scroll" style="max-height:220px">
+                                <table class="table table-sm table-hover">
+                                    <thead><tr><th>ID</th><th>ФИО</th><th>Ид. номер паспорта</th><th></th></tr></thead>
+                                    <tbody id="regPatientsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-8">
+                        <div class="card p-3">
+                            <h6>Запись пациента на свободный слот (<code>PKG_REGISTRAR.book_appointment</code>)</h6>
+                            <p class="small text-muted mb-2">Будущий свободный слот можно снять с расписания. Снятый будущий слот можно вернуть.</p>
+                            <div class="row g-2 mb-3 align-items-end">
+                                <div class="col-md-3">
+                                    <label for="bookPatientName" class="form-label small">Пациент для записи</label>
+                                    <input id="bookPatientName" class="form-control form-control-sm" readonly placeholder="Выберите пациента">
+                                    <input type="hidden" id="bookPatientId">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small">Дата</label>
+                                    <input type="date" id="bookDate" class="form-control form-control-sm" value="2026-11-24">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small">Специальность</label>
+                                    <select id="bookSpec" class="form-select form-select-sm"></select>
+                                </div>
+                                <div class="col-md-2">
+                                    <button class="btn btn-primary btn-sm w-100" onclick="loadSlotsForBooking()">Найти слоты</button>
+                                </div>
+                            </div>
+                            <div class="table-scroll slot-list">
+                                <table class="table table-sm table-hover align-middle">
+                                    <thead class="table-light"><tr><th>ID слота</th><th>Время</th><th>Каб.</th><th>Врач</th><th>Специальность</th><th>Статус</th><th>Действие</th></tr></thead>
+                                    <tbody id="regSlotsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-reg-billing" class="tab-pane-custom d-none">
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <div class="card p-3">
+                            <h6>Завершённые приёмы без счёта (<code>get_unbilled_appointments</code>)</h6>
+                            <p class="small text-muted mb-2">Выставление счёта рассчитывает сумму по формуле (3.1), а виртуальный столбец <code>final_amount</code> вычисляет сумму со скидкой</p>
+                            <div class="table-scroll">
+                                <table class="table table-sm table-hover align-middle">
+                                    <thead class="table-light"><tr><th>Приём</th><th>Пациент</th><th>Сумма (BYN)</th><th>Скидка %</th><th></th></tr></thead>
+                                    <tbody id="unbilledBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-7">
+                        <div class="card p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="mb-0">Журнал счетов и фиксация оплаты (<code>PKG_REGISTRAR.confirm_payment</code>)</h6>
+                                <select id="invStatusFilter" class="form-select form-select-sm" style="width:180px" onchange="loadInvoices()">
+                                    <option value="">Все счета</option>
+                                    <option value="UNPAID">UNPAID (Не оплачен)</option>
+                                    <option value="PAID">PAID (Оплачен)</option>
+                                </select>
+                            </div>
+                            <div class="table-scroll">
+                                <table class="table table-sm table-hover align-middle">
+                                    <thead class="table-light"><tr><th>Счёт №</th><th>Пациент</th><th>По прайсу</th><th>Скидка</th><th>К оплате (VIRTUAL)</th><th>Статус</th><th>Действие</th></tr></thead>
+                                    <tbody id="invoicesBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+                let currentUser = null;
+                let staffCache = [];
+                let servicesCache = [];
+                let personalSchedule = [];
+                let activeAppointmentId = null;
+                let medcardCache = [];
+                let currentMedcardPatientId = null;
+                let currentMedcardPatientName = '';
+
+                function escapeHtml(value) {
+                            return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                }
+
+                const slotStatusLabels = {
+                            AVAILABLE: 'Свободен',
+                            BOOKED: 'Забронирован',
+                            COMPLETED: 'Завершён',
+                            CANCELLED: 'Снят с расписания',
+                            EXPIRED: 'Истек',
+                            NO_SHOW: 'Неявка'
+                };
+
+                function renderSlotStatus(status) {
+                            const label = slotStatusLabels[status] ?? status;
+                            return `<span class="badge badge-${escapeHtml(status)}">${escapeHtml(label)}</span>`;
+                }
+
+                function showAlert(msg, isError = false) {
+                            const box = document.getElementById('alertBox');
+                            box.className = `alert ${isError ? 'alert-danger' : 'alert-success'}`;
+                            box.textContent = msg;
+                            box.classList.remove('d-none');
+                            setTimeout(() => box.classList.add('d-none'), 5000);
+                }
+
+                function fieldText(id, label, maxBytes, minLength = 0) {
+                            const field = document.getElementById(id);
+                            const value = field.value.trim();
+                            const size = new TextEncoder().encode(value).length;
+                            if (value.length < minLength || size > maxBytes) {
+                                field.focus();
+                                throw new Error(`Проверьте поле «${label}».`);
+                            }
+                            return value;
+                }
+
+                function phoneValue(id) {
+                            const field = document.getElementById(id);
+                            const value = field.value.trim();
+                            const normalized = value.replace(/[ ()-]/g, '');
+                            if (value && (!/^\+?[0-9 ()-]+$/.test(value) || !/^(?:\+?375)?(?:25|29|33|44)[0-9]{7}$/.test(normalized))) {
+                                field.focus();
+                                throw new Error('Введите код 25, 29, 33 или 44 и ещё 7 цифр. Префикс +375 необязателен.');
+                            }
+                            return value ? '+375' + normalized.slice(-9) : '';
+                }
+
+                function fieldNumber(id, label, min, max, allowEmpty = false) {
+                            const field = document.getElementById(id);
+                            if (allowEmpty && !field.value && !field.validity.badInput) return 0;
+                            const value = field.valueAsNumber;
+                            if (!Number.isFinite(value) || value < min || value > max || field.validity.stepMismatch) {
+                                field.focus();
+                                throw new Error(`Проверьте поле «${label}».`);
+                            }
+                            return value;
+                }
+
+                async function api(url, options = {}) {
+                            const res = await fetch(url, {
+                                headers: { 'Content-Type': 'application/json' },
+                                ...options
+                            });
+                            const data = await res.json().catch(() => ({}));
+                            if (!res.ok) throw new Error(data.error || 'Ошибка запроса к БД');
+                            return data;
+                }
+
+                const demoPasswords = new Map([
+                            ["admin","Adm!Clinic#2026"],
+                            ["doctor1","Doc!Clinic#2026"],
+                            ["registrar1","Reg!Clinic#2026"]
+                ]);
+
+                function fillDemoLogin(login) {
+                            document.getElementById('loginInput').value = login;
+                            document.getElementById('passwordInput').value = demoPasswords.get(login) ?? '';
+                }
+
+                async function doLogin() {
+                            try {
+                                const login = document.getElementById('loginInput').value;
+                                const password = document.getElementById('passwordInput').value;
+                                currentUser = await api('/api/auth/login', {
+                                    method: 'POST',
+                                    body: JSON.stringify({ login, password })
+                                });
+                                clearProfilePasswords();
+                                document.getElementById('passwordInput').value = '';
+
+                                document.getElementById('loginView').classList.add('d-none');
+                                document.getElementById('mainView').classList.remove('d-none');
+                                document.getElementById('userBar').classList.remove('d-none');
+                                document.getElementById('userInfoBadge').textContent =
+                                    `${currentUser.fullName} [Роль СУБД: RL_CLINIC_${currentUser.roleName}]`;
+                                document.getElementById('profLogin').textContent = login.trim();
+                                document.getElementById('profName').textContent = currentUser.fullName;
+                                document.getElementById('profRole').textContent = currentUser.roleName;
+
+                                await loadSpecialtiesDropdowns();
+                                buildTabsForRole(currentUser.roleName);
+                            } catch (e) {
+                                showAlert(e.message, true);
+                            }
+                }
+
+                async function logout() {
+                            try {
+                                await api('/api/auth/logout', { method: 'POST' });
+                            } catch (e) {
+                                showAlert(e.message, true);
+                                return;
+                            }
+                            currentUser = null;
+                            resetImportRows();
+                            clearProfilePasswords();
+                            const login = document.getElementById('profLogin').textContent;
+                            fillDemoLogin(demoPasswords.has(login.toLowerCase()) ? login.toLowerCase() : login);
+                            personalSchedule = [];
+                            medcardCache = [];
+                            currentMedcardPatientId = null;
+                            currentMedcardPatientName = '';
+                            document.getElementById('medcardContainer').replaceChildren();
+                            document.getElementById('medcardPatientName').textContent = '';
+                            document.getElementById('medcardPatientName').hidden = true;
+                            document.getElementById('docPatientsBody').replaceChildren();
+                            clearDoctorVisit();
+                            selectBookingPatient('', '');
+                            document.getElementById('mainView').classList.add('d-none');
+                            document.getElementById('userBar').classList.add('d-none');
+                            document.getElementById('loginView').classList.remove('d-none');
+                }
+
+                function toggleProfilePasswords() {
+                            const type = document.getElementById('showProfilePasswords').checked ? 'text' : 'password';
+                            for (const id of ['oldPass', 'newPass']) document.getElementById(id).type = type;
+                }
+
+                function clearProfilePasswords() {
+                            for (const id of ['oldPass', 'newPass']) document.getElementById(id).value = '';
+                            document.getElementById('showLoginPassword').checked = false;
+                            document.getElementById('passwordInput').type = 'password';
+                            document.getElementById('showProfilePasswords').checked = false;
+                            toggleProfilePasswords();
+                }
+
+                function buildTabsForRole(role) {
+                            const tabs = [];
+                            if (role === 'ADMIN') {
+                                tabs.push({ id: 'tab-admin-analytics', title: 'Аналитика In-Memory' });
+                                tabs.push({ id: 'tab-admin-staff', title: 'Управление персоналом' });
+                                tabs.push({ id: 'tab-admin-services', title: 'Управление прайс-листом' });
+                                tabs.push({ id: 'tab-admin-json', title: 'Импорт / Экспорт JSON' });
+                            } else if (role === 'DOCTOR') {
+                                tabs.push({ id: 'tab-doctor-schedule', title: 'Моё расписание и Приём' });
+                                tabs.push({ id: 'tab-doctor-medcard', title: 'Электронные медкарты (ЭМК)' });
+                            } else if (role === 'REGISTRAR') {
+                                tabs.push({ id: 'tab-reg-booking', title: 'Пациенты и Запись на приём' });
+                                tabs.push({ id: 'tab-reg-billing', title: 'Счета и Оплата' });
+                            }
+                            tabs.push({ id: 'tab-common-pricelist', title: 'Справочник услуг' });
+                            tabs.push({ id: 'tab-common-schedule', title: 'Общее расписание' });
+                            tabs.push({ id: 'tab-common-profile', title: 'Профиль (Пароль)' });
+
+                            const ul = document.getElementById('navTabs');
+                            ul.innerHTML = tabs.map((t, i) =>
+                                `<li class="nav-item"><a class="nav-link ${i===0?'active':''}" href="#" onclick="openTab('${t.id}', this)">${t.title}</a></li>`
+                            ).join('');
+
+                            openTab(tabs[0].id, ul.querySelector('a'));
+                }
+
+                function openTab(tabId, linkEl) {
+                            document.querySelectorAll('#navTabs .nav-link').forEach(a => a.classList.remove('active'));
+                            if (linkEl) linkEl.classList.add('active');
+                            document.querySelectorAll('.tab-pane-custom').forEach(p => p.classList.add('d-none'));
+                            document.getElementById(tabId).classList.remove('d-none');
+
+                            if (tabId === 'tab-admin-staff' || tabId === 'tab-admin-services') {
+                                loadSpecialtiesDropdowns().catch(e => showAlert(e.message, true));
+                            }
+                            if (tabId === 'tab-admin-staff') loadStaff();
+                            if (tabId === 'tab-admin-services') loadAdminServices();
+                            if (tabId === 'tab-admin-analytics') runFinancialReport();
+                            if (tabId === 'tab-common-pricelist') loadCommonPricelist();
+                            if (tabId === 'tab-common-schedule') loadGeneralSchedule();
+                            if (tabId === 'tab-doctor-schedule') { loadDoctorSchedule(); loadDoctorServicesDropdown(); }
+                            if (tabId === 'tab-doctor-medcard') doctorSearchPatients();
+                            if (tabId === 'tab-reg-booking') { loadRegistrarPatients(); loadSlotsForBooking(); }
+                            if (tabId === 'tab-reg-billing') { loadUnbilled(); loadInvoices(); }
+                }
+
+                let specialtyRequest = 0;
+                async function loadSpecialtiesDropdowns() {
+                            const request = ++specialtyRequest;
+                            const user = currentUser;
+                            const specs = await api(`/api/common/specialties?role=${user.roleName}`, { cache: 'no-store' });
+                            if (user !== currentUser || request !== specialtyRequest) return;
+
+                            document.getElementById('importSpecialties').replaceChildren(
+                                ...specs.map(s => new Option(s.specialty_name, s.specialty_name)));
+                            for (const id of ['commonPriceSpecFilter', 'schSpec', 'bookSpec', 'stSpec', 'srvSpec']) {
+                                const select = document.getElementById(id);
+                                const previous = select.value;
+                                const options = specs.map(s => new Option(s.specialty_name, s.specialty_id));
+                                if (id !== 'stSpec' && id !== 'srvSpec') options.unshift(new Option('Все специальности', ''));
+                                select.replaceChildren(...options);
+                                if (options.some(option => option.value === previous)) select.value = previous;
+                            }
+                }
+
+                async function loadCommonPricelist() {
+                            const spec = document.getElementById('commonPriceSpecFilter').value;
+                            const url = `/api/common/pricelist?role=${currentUser.roleName}` + (spec ? `&specialtyId=${spec}` : '');
+                            const rows = await api(url);
+                            document.getElementById('commonPricelistBody').innerHTML = rows.map(r =>
+                                `<tr><td>${r.service_id}</td><td>${escapeHtml(r.specialty_name)}</td><td>${escapeHtml(r.service_name)}</td><td class="fw-bold">${Number(r.price).toFixed(2)}</td></tr>`
+                            ).join('');
+                }
+
+                async function loadGeneralSchedule() {
+                            const from = document.getElementById('schFrom').value;
+                            const to = document.getElementById('schTo').value;
+                            const spec = document.getElementById('schSpec').value;
+                            const st = document.getElementById('schStatus').value;
+                            const url = `/api/common/schedule?role=${currentUser.roleName}&from=${from}&to=${to}`
+                                + (spec ? `&specialtyId=${spec}` : '')
+                                + (st ? `&status=${st}` : '');
+                            const rows = await api(url);
+                            document.getElementById('generalScheduleBody').innerHTML = rows.map(r =>
+                                `<tr><td>${r.appointment_id}</td><td>${r.slot_start}</td><td>${r.cabinet_number}</td><td>${escapeHtml(r.specialty_name)}</td><td>${escapeHtml(r.doctor_name)}</td>
+                                 <td>${renderSlotStatus(r.status)}</td><td>${escapeHtml(r.patient_name || '—')}</td></tr>`
+                            ).join('');
+                }
+
+                async function changePassword() {
+                            try {
+                                const oldPassword = document.getElementById('oldPass').value;
+                                const newPassword = document.getElementById('newPass').value;
+                                const res = await api(`/api/common/change-password?role=${currentUser.roleName}`, {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                        userId: currentUser.userId,
+                                        oldPassword,
+                                        newPassword
+                                    })
+                                });
+                                clearProfilePasswords();
+                                showAlert(res.message);
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                function toggleStaffSpec() {
+                            const role = document.getElementById('stRole').value;
+                            document.getElementById('stSpecBox').classList.toggle('d-none', role !== 'DOCTOR');
+                }
+
+                async function loadStaff() {
+                            staffCache = await api('/api/admin/staff');
+                            document.getElementById('staffBody').innerHTML = staffCache.map(r =>
+                                `<tr><td>${r.user_id}</td><td><code>${escapeHtml(r.login)}</code></td><td>${r.role_name}</td><td>${escapeHtml(r.full_name)}</td>
+                                 <td>${r.specialty_name || '—'}</td>
+                                 <td>${r.is_active == 1 ? '<span class="badge bg-success">Активен</span>' : '<span class="badge bg-danger">Заблокирован</span>'}</td>
+                                 <td class="text-nowrap">
+                                    ${r.role_name !== 'ADMIN' ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="editStaff(${r.user_id})">Изм.</button>` : ''}
+                                    ${r.role_name !== 'ADMIN'
+                                        ? (r.is_active == 1
+                                            ? `<button class="btn btn-sm btn-outline-danger py-0" onclick="deactivateStaff(${r.user_id})">Блокировать</button>`
+                                            : `<button class="btn btn-sm btn-outline-success py-0" onclick="toggleStaffActive(${r.user_id}, 1)">Разблокировать</button>`)
+                                        : ''}
+                                 </td></tr>`
+                            ).join('');
+                }
+
+                function editStaff(userId) {
+                            const r = staffCache.find(x => x.user_id === userId);
+                            if (!r) return;
+                            document.getElementById('stEditUserId').value = r.user_id;
+                            document.getElementById('stFormTitle').innerHTML = `Изменить сотрудника: ${escapeHtml(r.full_name)} (<code>update_staff_user</code>)`;
+                            document.getElementById('stRole').value = r.role_name;
+                            document.getElementById('stRole').disabled = true;
+                            document.getElementById('stLogin').value = r.login;
+                            document.getElementById('stLogin').disabled = true;
+                            document.getElementById('stPass').disabled = true;
+                            document.getElementById('stName').value = r.full_name;
+                            document.getElementById('stPhone').value = r.phone || '';
+                            if (r.specialty_id) document.getElementById('stSpec').value = r.specialty_id;
+                            document.getElementById('stActive').value = r.is_active;
+                            document.getElementById('stActiveBox').classList.remove('d-none');
+                            document.getElementById('stSubmitBtn').textContent = 'Сохранить изменения';
+                            toggleStaffSpec();
+                }
+
+                function resetStaffForm() {
+                            document.getElementById('stEditUserId').value = '';
+                            document.getElementById('stFormTitle').innerHTML = `Добавить сотрудника (<code>PKG_ADMIN.add_staff_user</code>)`;
+                            document.getElementById('stRole').disabled = false;
+                            document.getElementById('stLogin').value = '';
+                            document.getElementById('stLogin').disabled = false;
+                            document.getElementById('stPass').disabled = false;
+                            document.getElementById('stName').value = '';
+                            document.getElementById('stActiveBox').classList.add('d-none');
+                            document.getElementById('stSubmitBtn').textContent = 'Создать учётную запись';
+                            toggleStaffSpec();
+                }
+
+                async function saveStaff() {
+                            try {
+                                const editId = document.getElementById('stEditUserId').value;
+                                const roleName = document.getElementById('stRole').value;
+                                const fullName = fieldText('stName', 'ФИО', 150, 3);
+                                const phone = phoneValue('stPhone');
+                                if (editId) {
+                                    const res = await api('/api/admin/staff', {
+                                        method: 'PUT',
+                                        body: JSON.stringify({
+                                            userId: Number(editId),
+                                            fullName,
+                                            phone,
+                                            specialtyId: roleName === 'DOCTOR' ? Number(document.getElementById('stSpec').value) : null,
+                                            isActive: Number(document.getElementById('stActive').value)
+                                        })
+                                    });
+                                    showAlert(res.message);
+                                    resetStaffForm();
+                                } else {
+                                    const res = await api('/api/admin/staff', {
+                                        method: 'POST',
+                                        body: JSON.stringify({
+                                            roleName,
+                                            login: fieldText('stLogin', 'Логин', 50, 1),
+                                            password: document.getElementById('stPass').value,
+                                            fullName,
+                                            phone,
+                                            specialtyId: roleName === 'DOCTOR' ? Number(document.getElementById('stSpec').value) : null
+                                        })
+                                    });
+                                    showAlert(res.message);
+                                    resetStaffForm();
+                                }
+                                loadStaff();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function toggleStaffActive(userId, newActive) {
+                            try {
+                                const r = staffCache.find(x => x.user_id === userId);
+                                if (!r) return;
+                                const res = await api('/api/admin/staff', {
+                                    method: 'PUT',
+                                    body: JSON.stringify({
+                                        userId: r.user_id,
+                                        fullName: r.full_name,
+                                        phone: r.phone || '',
+                                        specialtyId: r.specialty_id || null,
+                                        isActive: newActive
+                                    })
+                                });
+                                showAlert(newActive === 1 ? `Учётная запись сотрудника ${r.full_name} разблокирована` : res.message);
+                                loadStaff();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function deactivateStaff(userId) {
+                            try {
+                                const res = await api(`/api/admin/staff/${userId}`, { method: 'DELETE' });
+                                showAlert(res.message);
+                                loadStaff();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function loadAdminServices() {
+                            servicesCache = await api('/api/common/pricelist?role=ADMIN');
+                            document.getElementById('adminServicesBody').innerHTML = servicesCache.map(r =>
+                                `<tr><td>${r.service_id}</td><td>${escapeHtml(r.specialty_name)}</td><td>${escapeHtml(r.service_name)}</td><td>${Number(r.price).toFixed(2)}</td>
+                                 <td>
+                                    <button class="btn btn-sm btn-outline-primary py-0" onclick="editService(${r.service_id})">Изм.</button>
+                                    <button class="btn btn-sm btn-outline-danger py-0" onclick="deleteService(${r.service_id})">Уд.</button>
+                                 </td></tr>`
+                            ).join('');
+                }
+
+                function editService(id) {
+                            const service = servicesCache.find(r => r.service_id === id);
+                            if (!service) return;
+                            document.getElementById('srvEditId').value = service.service_id;
+                            document.getElementById('srvSpec').value = service.specialty_id;
+                            document.getElementById('srvName').value = service.service_name;
+                            document.getElementById('srvPrice').value = service.price;
+                }
+
+                function resetServiceForm() {
+                            document.getElementById('srvEditId').value = '';
+                            document.getElementById('srvName').value = '';
+                }
+
+                async function saveService() {
+                            try {
+                                const id = document.getElementById('srvEditId').value;
+                                const body = {
+                                    serviceId: id ? Number(id) : null,
+                                    specialtyId: Number(document.getElementById('srvSpec').value),
+                                    serviceName: fieldText('srvName', 'Название услуги', 200, 1),
+                                    price: fieldNumber('srvPrice', 'Цена', 0, 99999999.99)
+                                };
+                                const res = await api('/api/admin/services', {
+                                    method: id ? 'PUT' : 'POST',
+                                    body: JSON.stringify(body)
+                                });
+                                showAlert(res.message);
+                                resetServiceForm();
+                                loadAdminServices();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function deleteService(id) {
+                            try {
+                                const res = await api(`/api/admin/services/${id}`, { method: 'DELETE' });
+                                showAlert(res.message);
+                                loadAdminServices();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                let reportRequest = 0;
+                const workloadPeriod = '?from=2023-01-01&to=2026-12-31';
+
+                async function loadReport(path, render, compare = false) {
+                    const request = ++reportRequest;
+                    const badge = document.getElementById('reportTimerBadge');
+                    const button = document.getElementById('compareWorkload');
+                    document.getElementById('analyticsHead').replaceChildren();
+                    document.getElementById('analyticsBody').replaceChildren();
+                    badge.textContent = compare ? 'Сравниваем…' : 'Загрузка…';
+                    if (compare) button.disabled = true;
+                    try {
+                        const data = await api('/api/admin/reports/' + path, { method: compare ? 'POST' : 'GET' });
+                        if (request !== reportRequest) return;
+                        if (compare && !data.sameResults) throw new Error('Результаты различаются.');
+                        badge.textContent = compare
+                            ? 'In-Memory: ' + data.enabledMs.toFixed(2) + ' мс | No In-Memory: ' + data.offMs.toFixed(2) + ' мс'
+                            : 'Время: ' + data.elapsedMs + ' мс';
+                        render(data);
+                    } catch (e) {
+                        if (request !== reportRequest) return;
+                        badge.textContent = e.message;
+                    } finally {
+                        if (compare) button.disabled = false;
+                    }
+                }
+
+                function runFinancialReport() {
+                    return loadReport('financial?from=2024-01-01&to=2026-12-31', data => {
+                        document.getElementById('analyticsHead').innerHTML =
+                            `<tr><th>Специальность</th><th>Месяц</th><th>Оплачено счетов</th><th>Сумма по прайсу (BYN)</th><th>Чистая выручка со скидками (BYN)</th><th>Средний чек (BYN)</th></tr>`;
+                        document.getElementById('analyticsBody').innerHTML = data.rows.map(r =>
+                            `<tr><td>${escapeHtml(r.specialty_name)}</td><td>${r.report_month}</td><td>${r.paid_invoices_count}</td>
+                             <td>${Number(r.gross_amount).toFixed(2)}</td><td class="fw-bold text-success">${Number(r.net_revenue).toFixed(2)}</td><td>${Number(r.avg_check).toFixed(2)}</td></tr>`
+                        ).join('');
+                    });
+                }
+
+                function runWorkloadReport(compare = false) {
+                    return loadReport((compare ? 'workload/compare' : 'workload') + workloadPeriod, data => {
+                        document.getElementById('analyticsHead').innerHTML =
+                            `<tr><th>ID Врача</th><th>ФИО Врача</th><th>Специальность</th><th>Всего слотов</th><th>Занято слотов</th><th>Завершено приёмов</th><th>Свободно</th><th>Загруженность (%)</th></tr>`;
+                        document.getElementById('analyticsBody').innerHTML = data.rows.map(r =>
+                            `<tr><td>${r.doctor_id}</td><td>${escapeHtml(r.doctor_name)}</td><td>${escapeHtml(r.specialty_name)}</td><td>${r.total_slots}</td>
+                             <td>${r.busy_slots}</td><td>${r.completed_slots}</td><td>${r.free_slots}</td><td class="fw-bold text-primary">${r.workload_percent}%</td></tr>`
+                        ).join('');
+                    }, compare);
+                }
+
+                function runTrendsReport() {
+                    return loadReport('trends?yearPrev=2024&yearCurr=2025', data => {
+                        document.getElementById('analyticsHead').innerHTML =
+                            `<tr><th>ID</th><th>Специальность</th><th>Услуга</th><th>Оказано (2024)</th><th>Оказано (2025)</th><th>Прирост</th><th>Динамика (%)</th><th>Прогноз на след. год</th><th>Выручка 2025 (BYN)</th></tr>`;
+                        document.getElementById('analyticsBody').innerHTML = data.rows.map(r =>
+                            `<tr><td>${r.service_id}</td><td>${escapeHtml(r.specialty_name)}</td><td>${escapeHtml(r.service_name)}</td><td>${r.qty_prev_year}</td>
+                             <td>${r.qty_curr_year}</td><td>${r.absolute_growth}</td><td class="fw-bold">${r.growth_percent}%</td>
+                             <td class="text-primary fw-bold">${r.forecast_next_year}</td><td>${Number(r.revenue_curr_year).toFixed(2)}</td></tr>`
+                        ).join('');
+                    });
+                }
+
+                async function exportPricelistJson() {
+                            try {
+                                const res = await api('/api/admin/json/export-pricelist', { method: 'POST' });
+                                document.getElementById('jsonFileTitle').textContent = res.filename;
+                                document.getElementById('jsonOutputBox').textContent = res.json;
+                                showAlert(`Прайс-лист выгружен в ${res.filename}`);
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function exportMedcardsJson() {
+                            try {
+                                const from = document.getElementById('medExportFrom').value;
+                                const to = document.getElementById('medExportTo').value;
+                                if (!from || !to || from > to) throw new Error('Укажите даты начала и окончания выгрузки в правильном порядке.');
+                                const res = await api(`/api/admin/json/export-medcards?${new URLSearchParams({from,to})}`, { method: 'POST' });
+                                document.getElementById('jsonFileTitle').textContent = res.filename;
+                                document.getElementById('jsonOutputBox').textContent = res.json;
+                                showAlert(`Медкарты выгружены в ${res.filename}`);
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function importFromFileJson() {
+                            try {
+                                const res = await api('/api/admin/json/import', {
+                                    method: 'POST',
+                                    body: JSON.stringify({ filename: 'pricelist_export.json' })
+                                });
+                                await loadSpecialtiesDropdowns();
+                                showAlert(res.message);
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                const importEditor = document.getElementById('importEditor');
+                const importRows = document.getElementById('importRows');
+                const importStatus = document.getElementById('importStatus');
+
+                function importMessage(message = '', error = false) {
+                    importStatus.className = error ? 'small mb-2 text-danger' : 'small mb-2 text-success';
+                    importStatus.textContent = message;
+                }
+
+                function numberImportRows() {
+                    Array.from(importRows.children).forEach((row, index) => {
+                        row.querySelector('strong').textContent = 'Услуга №' + (index + 1);
+                        row.querySelector('button').hidden = importRows.childElementCount === 1;
+                    });
+                }
+
+                function createImportRow(service = {}) {
+                    const row = document.getElementById('importRowTemplate').content.firstElementChild.cloneNode(true);
+                    const [specialty, name, price] = row.querySelectorAll('input');
+                    specialty.value = service.specialty_name ?? '';
+                    name.value = service.service_name ?? '';
+                    price.value = service.price ?? '';
+                    row.querySelector('button').onclick = () => {
+                        row.remove();
+                        numberImportRows();
+                        importMessage();
+                    };
+                    return row;
+                }
+
+                function addImportRow() {
+                    const row = createImportRow();
+                    importRows.append(row);
+                    numberImportRows();
+                    importMessage();
+                    row.querySelector('input').focus();
+                    importRows.scrollTop = importRows.scrollHeight;
+                }
+
+                function resetImportRows() {
+                    document.getElementById('priceFile').value = '';
+                    importRows.replaceChildren(createImportRow());
+                    numberImportRows();
+                    importMessage();
+                }
+
+                importRows.oninput = () => importMessage();
+                resetImportRows();
+
+                async function loadJsonFileFromPc(input) {
+                    const file = input.files[0];
+                    if (!file) return;
+                    const user = currentUser;
+                    importEditor.disabled = true;
+                    try {
+                        const { services } = JSON.parse(await file.text()) ?? {};
+                        if (user !== currentUser) return;
+                        if (!Array.isArray(services) || !services.length)
+                            throw new Error('В файле нужен непустой список услуг (services).');
+                        const rows = services.map((item, index) => {
+                            if (typeof item?.specialty_name !== 'string' || typeof item.service_name !== 'string'
+                                || typeof item.price !== 'number' || !Number.isFinite(item.price)
+                                || /[\r\n]/.test(item.specialty_name + item.service_name))
+                                throw new Error('Строка ' + (index + 1) + ': проверьте специальность, название и числовую цену.');
+                            return createImportRow(item);
+                        });
+                        if (Array.from(importRows.querySelectorAll('input')).some(field => field.value)
+                            && !confirm('Заменить введённые услуги данными из файла?')) return;
+                        importRows.replaceChildren(...rows);
+                        importRows.scrollTop = 0;
+                        numberImportRows();
+                        importMessage('Загружено услуг: ' + rows.length + '. Проверьте поля и нажмите «Импортировать услуги».');
+                    } catch (e) {
+                        importMessage(e instanceof SyntaxError ? 'В файле некорректный JSON.' : e.message, true);
+                    } finally {
+                        input.value = '';
+                        importEditor.disabled = false;
+                    }
+                }
+
+                function readImportServices() {
+                    const seen = new Set();
+                    const encoder = new TextEncoder();
+                    return Array.from(importRows.children, (row, index) => {
+                        const [specialty, name, price] = row.querySelectorAll('input');
+                        function invalid(field, message) {
+                            field.focus();
+                            throw new Error('Услуга №' + (index + 1) + ': ' + message);
+                        }
+                        const specialty_name = specialty.value.trim();
+                        const service_name = name.value.trim();
+                        if (!specialty_name || encoder.encode(specialty_name).length > 100)
+                            invalid(specialty, 'укажите специальность длиной до 100 байт.');
+                        if (!service_name || encoder.encode(service_name).length > 200)
+                            invalid(name, 'укажите название длиной до 200 байт.');
+                        const amount = price.value.trim().replace(',', '.');
+                        if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) > 99999999.99)
+                            invalid(price, 'укажите цену от 0 до 99 999 999,99 с точностью до копеек.');
+                        const key = JSON.stringify([specialty_name, service_name]).toUpperCase();
+                        if (seen.has(key)) invalid(name, 'услуга уже есть в списке для этой специальности.');
+                        seen.add(key);
+                        return { specialty_name, service_name, price: Number(amount) };
+                    });
+                }
+
+                async function importCustomJson() {
+                    if (importEditor.disabled) return;
+                    try {
+                        const jsonContent = JSON.stringify({ services: readImportServices() });
+                        importEditor.disabled = true;
+                        const res = await api('/api/admin/json/import', {
+                            method: 'POST',
+                            body: JSON.stringify({ jsonContent })
+                        });
+                        resetImportRows();
+                        importMessage(res.message);
+                        try {
+                            await loadSpecialtiesDropdowns();
+                        } catch {
+                            importMessage('Услуги импортированы. Не удалось обновить список специальностей.', true);
+                        }
+                    } catch (e) {
+                        importMessage(e.message, true);
+                    } finally {
+                        importEditor.disabled = false;
+                    }
+                }
+
+                function downloadCurrentJson() {
+                    const text = document.getElementById('jsonOutputBox').textContent;
+                    if (!text || text.startsWith('Нажмите кнопку')) return showAlert('Сначала выполните экспорт JSON!', true);
+                    const title = document.getElementById('jsonFileTitle').textContent || 'export.json';
+                    const fileName = title.split('/').pop() || 'export.json';
+                    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = fileName;
+                    a.click();
+                    URL.revokeObjectURL(a.href);
+                }
+
+                const ANALYSIS_PRESETS = {
+                            'Биохимия крови': ['Глюкоза (ммоль/л)', 'Холестерин общий (ммоль/л)', 'АЛТ (Ед/л)', 'Билирубин общий (мкмоль/л)'],
+                            'Общий анализ крови': ['Гемоглобин (г/л)', 'Лейкоциты (10^9/л)', 'Эритроциты (10^12/л)', 'СОЭ (мм/ч)'],
+                            'Гормональная панель': ['ТТГ (мМЕ/л)', 'Т4 свободный (пмоль/л)']
+                };
+
+                const ANALYSIS_LABELS = {
+                            test_type: 'Вид анализа',
+                            laboratory: 'Лаборатория',
+                            hemoglobin_g_l: 'Гемоглобин (г/л)',
+                            leukocytes_10_9_l: 'Лейкоциты (10^9/л)',
+                            glucose_mmol_l: 'Глюкоза (ммоль/л)',
+                            cholesterol_mmol_l: 'Холестерин (ммоль/л)'
+                };
+
+                function analysisEditor(prefix) {
+                    return `
+                            <div class="mb-2 p-2 bg-light rounded border">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <label class="form-label small fw-bold mb-0">Результаты анализов</label>
+                                    <button id="${prefix}AddAnalysisBtn" type="button" class="btn btn-outline-secondary btn-sm py-0" onclick="addAnalysisRow('${prefix}')" disabled>+ Показатель</button>
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <select id="${prefix}AnalysisType" class="form-select form-select-sm" onchange="onAnalysisTypeChange('${prefix}')">
+                                            <option value="Биохимия крови">Биохимия крови</option>
+                                            <option value="Общий анализ крови">Общий анализ крови</option>
+                                            <option value="Гормональная панель">Гормональная панель</option>
+                                            <option value="NONE">Без лабораторных анализов</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-6">
+                                        <input id="${prefix}AnalysisLab" class="form-control form-control-sm" placeholder="Лаборатория">
+                                    </div>
+                                </div>
+                                <div id="${prefix}AnalysisRows" class="d-flex flex-column gap-1"></div>
+                            </div>
+                    `;
+                }
+
+                function addAnalysisRow(prefix, name = '', val = '', storedKey = null) {
+                            if (document.getElementById(prefix + 'AnalysisType').value === 'NONE') return;
+                            const container = document.getElementById(prefix + 'AnalysisRows');
+                            const row = document.createElement('div');
+                            row.className = 'input-group input-group-sm analysis-row';
+                            if (storedKey !== null) {
+                                row.dataset.key = storedKey;
+                                row.dataset.label = name;
+                                row.dataset.original = JSON.stringify(val);
+                            } else if (name) row.dataset.preset = name;
+                            row.innerHTML = `
+                                <input type="text" class="form-control analysis-key" placeholder="Показатель (напр. Железо)" value="${escapeHtml(name)}">
+                                <input type="text" class="form-control analysis-val" style="max-width: 110px;" placeholder="Значение" value="${escapeHtml(val)}">
+                                <button type="button" class="btn btn-outline-danger" onclick="this.parentElement.remove()" title="Удалить">×</button>
+                            `;
+                            container.appendChild(row);
+                }
+
+                function onAnalysisTypeChange(prefix = 'doc') {
+                            const type = document.getElementById(prefix + 'AnalysisType').value;
+                            const container = document.getElementById(prefix + 'AnalysisRows');
+                            const labInput = document.getElementById(prefix + 'AnalysisLab');
+                            container.innerHTML = '';
+                            const disabled = type === 'NONE' || document.getElementById(prefix + 'AnalysisType').disabled;
+                            document.getElementById(prefix + 'AddAnalysisBtn').disabled = disabled;
+                            labInput.disabled = disabled;
+
+                            if (disabled) return;
+                            if (Object.hasOwn(ANALYSIS_PRESETS, type)) ANALYSIS_PRESETS[type].forEach(name => addAnalysisRow(prefix, name));
+                }
+
+                function buildAnalysesJsonFromForm(prefix = 'doc') {
+                            const type = document.getElementById(prefix + 'AnalysisType').value;
+                            if (type === 'NONE') return null;
+
+                            const obj = Object.assign(Object.create(null), { test_type: type });
+                            const lab = document.getElementById(prefix + 'AnalysisLab').value.trim();
+                            if (lab) obj.laboratory = lab;
+
+                            document.getElementById(prefix + 'AnalysisRows').querySelectorAll('.analysis-row').forEach(row => {
+                                const label = row.querySelector('.analysis-key').value.trim();
+                                const key = label === row.dataset.label ? row.dataset.key : label;
+                                const rawVal = row.querySelector('.analysis-val').value.trim();
+                                if (!rawVal && (!key || key === row.dataset.preset)) return;
+                                if (!key || !rawVal) throw new Error('Для каждого показателя укажите название и значение.');
+                                if (key === 'test_type' || key === 'laboratory' || Object.hasOwn(obj, key))
+                                    throw new Error(`Название показателя «${key}» зарезервировано или уже введено.`);
+                                const original = row.dataset.original && JSON.parse(row.dataset.original);
+                                obj[key] = row.dataset.original && String(original) === rawVal
+                                    ? original : Number.isFinite(Number(rawVal)) ? Number(rawVal) : rawVal;
+                            });
+                            return Object.keys(obj).length > 1 ? JSON.stringify(obj) : null;
+                }
+
+                function renderAnalysesReadable(jsonStr) {
+                            if (!jsonStr) return '<span class="text-muted">Анализы не проводились</span>';
+                            try {
+                                const obj = JSON.parse(jsonStr);
+                                const rows = Object.entries(obj).map(([k, v]) => {
+                                    const label = ANALYSIS_LABELS[k] || k;
+                                    return `<tr><td class="text-muted" style="width:55%">${escapeHtml(label)}</td><td class="fw-semibold">${escapeHtml(v)}</td></tr>`;
+                                }).join('');
+                                return `<table class="table table-sm table-bordered mb-0 mt-1 bg-light">${rows}</table>`;
+                            } catch {
+                                return `<pre class="bg-light p-2 rounded mb-0">${escapeHtml(jsonStr)}</pre>`;
+                            }
+                }
+
+                async function loadDoctorServicesDropdown() {
+                            const rows = await api('/api/doctor/services');
+                            document.getElementById('docServiceSelect').innerHTML = rows.map(r =>
+                                `<option value="${r.service_id}">${escapeHtml(r.service_name)} (${r.price} BYN)</option>`
+                            ).join('');
+                }
+
+                async function loadDoctorSchedule() {
+                            const user = currentUser;
+                            const from = document.getElementById('docFrom').value;
+                            const to = document.getElementById('docTo').value;
+                            const rows = await api(`/api/doctor/schedule?from=${from}&to=${to}`);
+                            if (currentUser !== user) return;
+                            personalSchedule = rows;
+                            document.getElementById('docScheduleBody').innerHTML = rows.map(r =>
+                                `<tr><td>${r.appointment_id}</td><td>${r.slot_start}</td><td>${r.cabinet_number}</td>
+                                 <td>${renderSlotStatus(r.status)}</td><td>${escapeHtml(r.patient_name || '—')}</td>
+                                 <td>${r.can_conduct === 1 || r.status === 'COMPLETED'
+                                    ? `<button class="btn btn-sm btn-primary py-0" onclick="selectAppointment(${r.appointment_id}, ${r.can_conduct === 1})">${r.can_conduct === 1 ? 'Открыть приём' : 'Услуги'}</button>`
+                                    : ''}</td></tr>`
+                            ).join('');
+                }
+
+                function setDoctorVisitActions(canConduct, hasServices = false) {
+                            document.getElementById('docAddServiceBtn').disabled = !canConduct;
+                            document.getElementById('docAnalysisType').disabled = !canConduct;
+                            const analysisDisabled = !canConduct || document.getElementById('docAnalysisType').value === 'NONE';
+                            document.getElementById('docAddAnalysisBtn').disabled = analysisDisabled;
+                            document.getElementById('docAnalysisLab').disabled = analysisDisabled;
+                            document.getElementById('docCompleteBtn').disabled = !canConduct || !hasServices;
+                            document.getElementById('docNoShowBtn').hidden = !canConduct || hasServices;
+                }
+
+                function resetDoctorVisitFields() {
+                            ['docComplaints', 'docDiagnosis', 'docPrescriptions', 'docAnalysisLab'].forEach(id => {
+                                document.getElementById(id).value = '';
+                            });
+                            document.getElementById('docAnalysisType').value = 'NONE';
+                            document.getElementById('docServiceQty').value = 1;
+                            onAnalysisTypeChange();
+                }
+
+                function clearDoctorVisit() {
+                            activeAppointmentId = null;
+                            document.getElementById('activePatientName').textContent = '—';
+                            document.getElementById('renderedServicesList').replaceChildren();
+                            resetDoctorVisitFields();
+                            setDoctorVisitActions(false);
+                }
+
+                async function selectAppointment(appId, canConduct) {
+                            const list = document.getElementById('renderedServicesList');
+                            if (activeAppointmentId !== appId) resetDoctorVisitFields();
+                            activeAppointmentId = appId;
+                            document.getElementById('activePatientName').textContent =
+                                personalSchedule.find(row => Number(row.appointment_id) === Number(appId))?.patient_name || '—';
+                            list.replaceChildren();
+                            setDoctorVisitActions(false);
+                            const rows = await api(`/api/doctor/appointment-services/${appId}`);
+                            if (activeAppointmentId !== appId) return;
+                            list.innerHTML = rows.length
+                                ? rows.map(r => `<li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                                    <span>${escapeHtml(r.service_name)} x${r.quantity}</span>
+                                    <div class="d-flex align-items-center gap-2"><strong>${r.line_total} BYN</strong>
+                                    ${canConduct ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="doctorRemoveService(${appId}, ${r.service_id}, this)">Удалить</button>` : ''}
+                                    </div></li>`).join('')
+                                : `<li class="list-group-item text-muted">Услуги ещё не добавлены</li>`;
+                            setDoctorVisitActions(canConduct, rows.length > 0);
+                }
+
+                async function doctorRemoveService(appId, serviceId, button) {
+                            button.disabled = true;
+                            try {
+                                const res = await api(`/api/doctor/appointment-services/${appId}/${serviceId}`, { method: 'DELETE' });
+                                showAlert(res.message);
+                                if (activeAppointmentId === appId) {
+                                    await selectAppointment(appId, true);
+                                }
+                            } catch (e) {
+                                button.disabled = false;
+                                showAlert(e.message, true);
+                            }
+                }
+
+                async function doctorAddService() {
+                            try {
+                                const appId = activeAppointmentId;
+                                if (!appId) return showAlert('Сначала выберите приём из таблицы слева!', true);
+                                const quantity = fieldNumber('docServiceQty', 'Количество услуг', 1, 999);
+                                const res = await api('/api/doctor/add-service', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                        doctorId: currentUser.doctorId || 1,
+                                        appointmentId: appId,
+                                        serviceId: Number(document.getElementById('docServiceSelect').value),
+                                        quantity
+                                    })
+                                });
+                                showAlert(res.message);
+                                if (activeAppointmentId === appId) {
+                                    await selectAppointment(appId, true);
+                                }
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function doctorCompleteAppointment() {
+                            try {
+                                const appId = activeAppointmentId;
+                                if (!appId) return showAlert('Выберите забронированный приём.', true);
+                                const res = await api('/api/doctor/complete', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                        doctorId: currentUser.doctorId || 1,
+                                        appointmentId: appId,
+                                        complaints: fieldText('docComplaints', 'Жалобы пациента', 4000),
+                                        diagnosis: fieldText('docDiagnosis', 'Диагноз', 1000),
+                                        prescriptions: fieldText('docPrescriptions', 'Назначения', 4000),
+                                        analysesJson: buildAnalysesJsonFromForm()
+                                    })
+                                });
+                                showAlert(res.message);
+                                if (activeAppointmentId === appId) {
+                                    await selectAppointment(appId, false);
+                                }
+                                await loadDoctorSchedule();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function doctorMarkNoShow() {
+                            const appId = activeAppointmentId;
+                            if (!appId || document.getElementById('docNoShowBtn').hidden) return;
+                            try {
+                                const res = await api(`/api/doctor/no-show/${appId}`, { method: 'POST' });
+                                showAlert(res.message);
+                                if (activeAppointmentId === appId) clearDoctorVisit();
+                                await loadDoctorSchedule();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function doctorSearchPatients() {
+                            const q = document.getElementById('docPatSearch').value;
+                            const rows = await api(`/api/doctor/patients?query=${encodeURIComponent(q)}`);
+                            const body = document.getElementById('docPatientsBody');
+                            body.innerHTML = rows.map(r =>
+                                `<tr><td>${r.patient_id}</td><td>${escapeHtml(r.full_name)}</td><td><code>${r.policy_number}</code></td>
+                                 <td><button type="button" class="btn btn-sm btn-outline-primary py-0">ЭМК</button></td></tr>`
+                            ).join('');
+                            body.querySelectorAll('button').forEach((button, index) => {
+                                const {patient_id, full_name} = rows[index];
+                                button.addEventListener('click', () => loadPatientMedcard(patient_id, full_name));
+                            });
+                }
+
+                async function loadPatientMedcard(patientId, patientName = currentMedcardPatientName) {
+                            const user = currentUser;
+                            currentMedcardPatientId = patientId;
+                            currentMedcardPatientName = patientName;
+                            const visits = await api(`/api/doctor/medcard/${patientId}`);
+                            if (currentUser !== user || currentMedcardPatientId !== patientId) return;
+                            medcardCache = visits;
+                            const heading = document.getElementById('medcardPatientName');
+                            heading.textContent = visits[0]?.patient_name || patientName;
+                            heading.hidden = !heading.textContent;
+                            const box = document.getElementById('medcardContainer');
+                            if (!medcardCache.length) {
+                                box.innerHTML = '<div class="alert alert-secondary">В электронной медкарте пока нет записей.</div>';
+                                return;
+                            }
+                            box.innerHTML = medcardCache.map(r => `
+                                <div class="border rounded p-3 mb-2 bg-white">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <strong>Визит №${r.appointment_id} (${r.visit_date}) — ${escapeHtml(r.specialty_name)}</strong>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="text-muted small">Врач: ${escapeHtml(r.doctor_name)}</span>
+                                            ${r.can_edit ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="toggleEditMedcard(${r.appointment_id})">Редактировать</button>` : ''}
+                                        </div>
+                                    </div>
+                                    <div id="view_emk_${r.appointment_id}">
+                                        <div class="small mt-1"><strong>Жалобы:</strong> ${escapeHtml(r.complaints || '—')}</div>
+                                        <div class="small"><strong>Диагноз:</strong> <span class="text-danger fw-bold">${escapeHtml(r.diagnosis || '—')}</span></div>
+                                        <div class="small"><strong>Назначения:</strong> ${escapeHtml(r.prescriptions || '—')}</div>
+                                        <div class="small mt-2"><strong>Результаты лабораторных анализов:</strong>
+                                            ${renderAnalysesReadable(r.analyses_json)}
+                                        </div>
+                                    </div>
+                                    ${r.can_edit ? `<div id="edit_emk_${r.appointment_id}" class="d-none mt-2 p-2 bg-light rounded border">
+                                        <div class="small fw-bold mb-2">Обновление ЭМК (<code>PKG_DOCTOR.update_medical_record</code>)</div>
+                                        <div class="mb-2"><label class="form-label small mb-0">Жалобы</label>
+                                            <input id="ed_comp_${r.appointment_id}" class="form-control form-control-sm" value="${escapeHtml(r.complaints)}">
+                                        </div>
+                                        <div class="mb-2"><label class="form-label small mb-0">Диагноз</label>
+                                            <input id="ed_diag_${r.appointment_id}" class="form-control form-control-sm" value="${escapeHtml(r.diagnosis)}">
+                                        </div>
+                                        <div class="mb-2"><label class="form-label small mb-0">Назначения</label>
+                                            <input id="ed_presc_${r.appointment_id}" class="form-control form-control-sm" value="${escapeHtml(r.prescriptions)}">
+                                        </div>
+                                        <div id="ed_analyses_${r.appointment_id}"></div>
+                                        <div class="d-flex gap-2">
+                                            <button class="btn btn-success btn-sm" onclick="saveMedcardEdit(${r.appointment_id})">Сохранить изменения</button>
+                                            <button class="btn btn-outline-secondary btn-sm" onclick="toggleEditMedcard(${r.appointment_id})">Отмена</button>
+                                        </div>
+                                    </div>` : ''}
+                                </div>
+                            `).join('');
+                }
+
+                function toggleEditMedcard(appId) {
+                            const editForm = document.getElementById(`edit_emk_${appId}`);
+                            if (!editForm) return;
+                            if (editForm.classList.contains('d-none')) {
+                                const record = medcardCache.find(r => Number(r.appointment_id) === appId);
+                                try {
+                                    fillAnalysisEditor(appId, record.analyses_json);
+                                } catch {
+                                    showAlert('Не удалось прочитать сохранённые анализы. Запись не изменена.', true);
+                                    return;
+                                }
+                            }
+                            document.getElementById(`view_emk_${appId}`).classList.toggle('d-none');
+                            editForm.classList.toggle('d-none');
+                }
+
+                function fillAnalysisEditor(appId, value) {
+                            const prefix = 'edit' + appId;
+                            const data = typeof value === 'string' && value ? JSON.parse(value) : value || {};
+                            if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
+                            document.getElementById('ed_analyses_' + appId).innerHTML = analysisEditor(prefix);
+                            const type = document.getElementById(prefix + 'AnalysisType');
+                            type.disabled = false;
+                            const selected = data.test_type || (Object.keys(data).length ? 'Другой анализ' : 'NONE');
+                            if (![...type.options].some(o => o.value === selected)) type.add(new Option(selected, selected));
+                            type.value = selected;
+                            onAnalysisTypeChange(prefix);
+                            document.getElementById(prefix + 'AnalysisLab').value = data.laboratory ?? '';
+                            document.getElementById(prefix + 'AnalysisRows').replaceChildren();
+                            for (const [key, val] of Object.entries(data)) {
+                                if (key === 'test_type' || key === 'laboratory') continue;
+                                if (val === null || typeof val === 'object') throw new Error();
+                                const label = Object.hasOwn(ANALYSIS_LABELS, key) ? ANALYSIS_LABELS[key] : key;
+                                addAnalysisRow(prefix, label, val, key);
+                            }
+                }
+
+                async function saveMedcardEdit(appId) {
+                            if (!document.getElementById(`edit_emk_${appId}`)) return;
+                            try {
+                                const res = await api('/api/doctor/medcard', {
+                                    method: 'PUT',
+                                    body: JSON.stringify({
+                                        appointmentId: appId,
+                                        complaints: fieldText(`ed_comp_${appId}`, 'Жалобы пациента', 4000),
+                                        diagnosis: fieldText(`ed_diag_${appId}`, 'Диагноз', 1000),
+                                        prescriptions: fieldText(`ed_presc_${appId}`, 'Назначения', 4000),
+                                        analysesJson: buildAnalysesJsonFromForm('edit' + appId),
+                                        replaceAnalyses: true
+                                    })
+                                });
+                                showAlert(res.message);
+                                loadPatientMedcard(currentMedcardPatientId);
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function registerPatient() {
+                            try {
+                                const fullName = fieldText('regPatName', 'ФИО пациента', 150, 3);
+                                const birthDate = document.getElementById('regPatBirth').value;
+                                if (!birthDate || birthDate > clinicToday) throw new Error('Введите дату рождения, которая не позже сегодняшней.');
+                                const passportId = document.getElementById('regPatPolicy').value.trim().toUpperCase();
+                                if (!/^[0-9A-Z]{14}$/.test(passportId)) {
+                                    return showAlert('Идентификационный номер паспорта должен содержать ровно 14 цифр и латинских букв (например: 3120495A001PB3).', true);
+                                }
+                                const res = await api('/api/registrar/patients', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                        fullName,
+                                        birthDate,
+                                        phone: phoneValue('regPatPhone'),
+                                        policyNumber: passportId
+                                    })
+                                });
+                                showAlert(res.message);
+                                selectBookingPatient(res.patientId, fullName);
+                                loadRegistrarPatients();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                function selectBookingPatient(patientId, fullName) {
+                            document.getElementById('bookPatientId').value = patientId;
+                            document.getElementById('bookPatientName').value = fullName;
+                }
+
+                async function loadRegistrarPatients() {
+                            const q = document.getElementById('regPatSearch').value;
+                            const rows = await api(`/api/registrar/patients?query=${encodeURIComponent(q)}`);
+                            const body = document.getElementById('regPatientsBody');
+                            body.innerHTML = rows.map(r =>
+                                `<tr style="cursor:pointer">
+                                    <td><strong>${r.patient_id}</strong></td><td>${escapeHtml(r.full_name)}</td><td><code>${r.policy_number}</code></td>
+                                    <td><button type="button" class="btn btn-sm btn-outline-primary py-0">Выбрать</button></td>
+                                 </tr>`
+                            ).join('');
+                            body.querySelectorAll('tr').forEach((row, index) => {
+                                const {patient_id, full_name} = rows[index];
+                                row.addEventListener('click', () => selectBookingPatient(patient_id, full_name));
+                            });
+                }
+
+                async function loadSlotsForBooking() {
+                            const dt = document.getElementById('bookDate').value;
+                            const spec = document.getElementById('bookSpec').value;
+                            const url = `/api/common/schedule?role=REGISTRAR&from=${dt}&to=${dt}` + (spec ? `&specialtyId=${spec}` : '');
+                            const rows = await api(url);
+                            document.getElementById('regSlotsBody').innerHTML = rows.map(r =>
+                                `<tr><td data-label="ID слота">${r.appointment_id}</td><td data-label="Время">${r.slot_start}</td><td data-label="Кабинет">${r.cabinet_number}</td><td data-label="Врач">${escapeHtml(r.doctor_name)}</td><td data-label="Специальность">${escapeHtml(r.specialty_name)}</td>
+                                 <td data-label="Статус">${renderSlotStatus(r.status)}</td>
+                                 <td><div class="slot-actions">
+                                    ${r.status === 'AVAILABLE' ? `
+                                        <button class="btn btn-sm btn-success" onclick="bookSlot(${r.appointment_id})">Записать пациента</button>
+                                        <button class="btn btn-sm btn-outline-danger" onclick="withdrawSlot(${r.appointment_id})">Снять с расписания</button>
+                                    ` : ''}
+                                    ${r.can_restore === 1 ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="restoreSlot(${r.appointment_id})">Вернуть в расписание</button>` : ''}
+                                    ${r.can_cancel === 1 ? `<button class="btn btn-sm btn-outline-danger py-0" onclick="cancelSlot(${r.appointment_id})">Отменить бронь</button>` : ''}
+                                    ${r.can_mark_no_show === 1 ? `<button class="btn btn-sm btn-outline-secondary py-0" onclick="markNoShow(${r.appointment_id})">Неявка</button>` : ''}
+                                 </div></td></tr>`
+                            ).join('');
+                }
+
+                async function bookSlot(appointmentId) {
+                            try {
+                                const patientId = Number(document.getElementById('bookPatientId').value);
+                                if (!patientId) return showAlert('Выберите пациента для записи.', true);
+                                const res = await api('/api/registrar/book', {
+                                    method: 'POST',
+                                    body: JSON.stringify({ appointmentId, patientId })
+                                });
+                                showAlert(res.message);
+                                loadSlotsForBooking();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function cancelSlot(appointmentId) {
+                            try {
+                                const res = await api(`/api/registrar/cancel/${appointmentId}`, { method: 'POST' });
+                                showAlert(res.message);
+                                loadSlotsForBooking();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function withdrawSlot(appointmentId) {
+                            if (!confirm('Снять этот слот с расписания? Записать пациента на него будет нельзя.')) return;
+                            try {
+                                const res = await api(`/api/registrar/withdraw/${appointmentId}`, { method: 'POST' });
+                                showAlert(res.message);
+                                await loadSlotsForBooking();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function restoreSlot(appointmentId) {
+                            try {
+                                const res = await api(`/api/registrar/restore/${appointmentId}`, { method: 'POST' });
+                                showAlert(res.message);
+                                await loadSlotsForBooking();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function markNoShow(appointmentId) {
+                            try {
+                                const res = await api(`/api/registrar/no-show/${appointmentId}`, { method: 'POST' });
+                                showAlert(res.message);
+                                await loadSlotsForBooking();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function loadUnbilled() {
+                            const rows = await api('/api/registrar/unbilled');
+                            document.getElementById('unbilledBody').innerHTML = rows.length
+                                ? rows.map(r => `
+                                    <tr>
+                                        <td>№${r.appointment_id}<br><small class="text-muted">${r.slot_start}</small></td>
+                                        <td>${escapeHtml(r.patient_name)}</td>
+                                        <td class="fw-bold">${Number(r.calculated_amount).toFixed(2)}</td>
+                                        <td><input type="number" id="disc_${r.appointment_id}" class="form-control form-control-sm" style="width:65px" value="10" min="0" max="100" step="0.01"></td>
+                                        <td><button class="btn btn-sm btn-primary py-0" onclick="createInvoice(${r.appointment_id})">Выставить счёт</button></td>
+                                    </tr>`).join('')
+                                : `<tr><td colspan="5" class="text-muted text-center">Все завершённые приёмы уже имеют выставленные счета</td></tr>`;
+                }
+
+                async function createInvoice(appointmentId) {
+                            try {
+                                const disc = fieldNumber(`disc_${appointmentId}`, 'Скидка', 0, 100, true);
+                                const res = await api('/api/registrar/invoices', {
+                                    method: 'POST',
+                                    body: JSON.stringify({ appointmentId, discountPercent: disc })
+                                });
+                                showAlert(res.message);
+                                loadUnbilled();
+                                loadInvoices();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                async function loadInvoices() {
+                            const st = document.getElementById('invStatusFilter').value;
+                            const url = `/api/registrar/invoices` + (st ? `?status=${st}` : '');
+                            const rows = await api(url);
+                            document.getElementById('invoicesBody').innerHTML = rows.map(r =>
+                                `<tr><td>№${r.payment_id}</td><td>${escapeHtml(r.patient_name)}</td><td>${Number(r.amount).toFixed(2)}</td>
+                                 <td>${r.discount_percent}%</td><td class="fw-bold text-primary">${Number(r.final_amount).toFixed(2)} BYN</td>
+                                 <td><span class="badge badge-${r.payment_status}">${r.payment_status}</span></td>
+                                 <td>${r.payment_status === 'UNPAID' ? `<button class="btn btn-sm btn-success py-0" onclick="payInvoice(${r.payment_id})">Принять оплату</button>` : r.payment_date}</td></tr>`
+                            ).join('');
+                }
+
+                async function payInvoice(paymentId) {
+                            try {
+                                const res = await api(`/api/registrar/invoices/${paymentId}/pay`, { method: 'POST' });
+                                showAlert(res.message);
+                                loadInvoices();
+                            } catch (e) { showAlert(e.message, true); }
+                }
+
+                const clinicTodayParts = new Intl.DateTimeFormat('en-GB', {
+                            timeZone: 'Europe/Minsk', year: 'numeric', month: '2-digit', day: '2-digit'
+                }).formatToParts();
+                const clinicDatePart = type => clinicTodayParts.find(part => part.type === type).value;
+                const clinicToday = `${clinicDatePart('year')}-${clinicDatePart('month')}-${clinicDatePart('day')}`;
+                const clinicWeekEnd = new Date(clinicToday + 'T00:00:00Z');
+                clinicWeekEnd.setUTCDate(clinicWeekEnd.getUTCDate() + 6);
+                ['schFrom', 'docFrom', 'bookDate'].forEach(id => { document.getElementById(id).value = clinicToday; });
+                document.getElementById('regPatBirth').max = clinicToday;
+                ['schTo', 'docTo'].forEach(id => { document.getElementById(id).value = clinicWeekEnd.toISOString().slice(0, 10); });
+                fillDemoLogin('admin');
+                document.getElementById('visitAnalyses').innerHTML = analysisEditor('doc');
+                clearDoctorVisit();
+    </script>
+</body>
+</html>

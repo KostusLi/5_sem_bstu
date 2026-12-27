@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Лабораторная 14 - Тест API</title>
+    <style>
+        body { font-family: sans-serif; margin: 20px; }
+        table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+        th { background-color: #f4f4f4; }
+        .controls { margin-bottom: 20px; }
+        input, button { padding: 5px 10px; margin-right: 10px; }
+        .error { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Управление кафедрами (PULPIT)</h1>
+    
+    <div class="controls">
+        <h3>Добавить / Изменить</h3>
+        <input type="number" id="pulpitId" placeholder="ID (для PUT/DELETE)" />
+        <input type="text" id="pulpitName" placeholder="Название кафедры" />
+        <input type="number" id="facultyId" placeholder="ID Факультета" />
+        <button onclick="savePulpit()">Сохранить (POST/PUT)</button>
+        <button onclick="deletePulpit()">Удалить (DELETE)</button>
+    </div>
+
+    <div id="errorBox" class="error"></div>
+
+    <button onclick="loadPulpits()">Обновить список</button>
+    <table id="pulpitsTable">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Название</th>
+                <th>ID Факультета</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <script>
+        const apiUrl = '/api/pulpits';
+        const errorBox = document.getElementById('errorBox');
+
+        function showError(msg) {
+            errorBox.textContent = msg || '';
+        }
+
+        async function loadPulpits() {
+            showError('');
+            try {
+                const res = await fetch(apiUrl);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Ошибка загрузки');
+
+                const tbody = document.querySelector('#pulpitsTable tbody');
+                tbody.innerHTML = '';
+                data.forEach(item => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td>${item.PULPIT}</td><td>${item.PULPIT_NAME}</td><td>${item.FACULTY}</td>`;
+                    tbody.appendChild(tr);
+                });
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+
+        async function savePulpit() {
+            showError('');
+            const id = document.getElementById('pulpitId').value;
+            const name = document.getElementById('pulpitName').value;
+            const faculty = document.getElementById('facultyId').value;
+
+            if (!name || !faculty) {
+                showError('Заполните Название и ID Факультета');
+                return;
+            }
+
+            const method = id ? 'PUT' : 'POST';
+            const body = { PULPIT_NAME: name, FACULTY: parseInt(faculty) };
+            if (id) body.PULPIT = parseInt(id);
+
+            try {
+                const res = await fetch(apiUrl, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Ошибка сохранения');
+                
+                alert('Успешно сохранено!');
+                loadPulpits();
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+
+        async function deletePulpit() {
+            showError('');
+            const id = document.getElementById('pulpitId').value;
+            if (!id) {
+                showError('Введите ID для удаления');
+                return;
+            }
+
+            try {
+                const res = await fetch(`${apiUrl}/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Ошибка удаления');
+
+                alert('Успешно удалено!');
+                loadPulpits();
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+
+        window.onload = loadPulpits;
+    </script>
+</body>
+</html>

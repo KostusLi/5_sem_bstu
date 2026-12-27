@@ -1,25 +1,28 @@
 CREATE OR REPLACE PACKAGE PKG_JSON_IO AS
-    -- 1. Экспорт справочника услуг (прайс-листа) в JSON-файл на сервере (DIR_CLINIC_JSON)
     PROCEDURE export_pricelist_to_file(
         p_filename IN VARCHAR2 DEFAULT 'pricelist_export.json'
     );
 
-    -- 2. Экспорт медицинских карт и анализов пациентов в JSON-файл
     PROCEDURE export_medcards_to_file(
         p_patient_id IN NUMBER DEFAULT NULL,
-        p_filename   IN VARCHAR2 DEFAULT 'medical_cards_export.json'
+        p_filename   IN VARCHAR2 DEFAULT 'medical_cards_export.json',
+        p_date_from  IN DATE DEFAULT NULL,
+        p_date_to    IN DATE DEFAULT NULL
     );
 
-    -- 3. Импорт услуг прайс-листа из JSON-строки (CLOB) через JSON_TABLE
     PROCEDURE import_pricelist_from_clob(
         p_json_data      IN  CLOB,
         p_processed_rows OUT NUMBER
     );
 
-    -- 4. Импорт услуг прайс-листа из JSON-файла на сервере (DIR_CLINIC_JSON)
     PROCEDURE import_pricelist_from_file(
         p_filename       IN  VARCHAR2 DEFAULT 'pricelist_export.json',
         p_processed_rows OUT NUMBER
+    );
+
+    PROCEDURE get_json_file_content(
+        p_filename  IN  VARCHAR2,
+        p_json_clob OUT CLOB
     );
 END PKG_JSON_IO;
 
@@ -30,10 +33,11 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
         v_file   UTL_FILE.FILE_TYPE;
         v_pos    INTEGER := 1;
         v_amount BINARY_INTEGER := 4000;
-        v_len    INTEGER := DBMS_LOB.GETLENGTH(p_content);
+        v_len    INTEGER := NVL(DBMS_LOB.GETLENGTH(p_content), 0);
         v_buffer VARCHAR2(16000);
     BEGIN
         v_file := UTL_FILE.FOPEN('DIR_CLINIC_JSON', p_filename, 'wb', 32767);
+
         WHILE v_pos <= v_len LOOP
             DBMS_LOB.READ(p_content, v_amount, v_pos, v_buffer);
             UTL_FILE.PUT_RAW(
@@ -43,6 +47,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
             );
             v_pos := v_pos + v_amount;
         END LOOP;
+
         UTL_FILE.FCLOSE(v_file);
     EXCEPTION
         WHEN OTHERS THEN
@@ -82,44 +87,57 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
 
     PROCEDURE export_medcards_to_file(
         p_patient_id IN NUMBER DEFAULT NULL,
-        p_filename   IN VARCHAR2 DEFAULT 'medical_cards_export.json'
+        p_filename   IN VARCHAR2 DEFAULT 'medical_cards_export.json',
+        p_date_from  IN DATE DEFAULT NULL,
+        p_date_to    IN DATE DEFAULT NULL
     ) IS
         v_json_clob CLOB;
     BEGIN
         SELECT JSON_SERIALIZE(
             JSON_OBJECT(
                 'export_date' VALUE TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'),
-                'records'     VALUE JSON_ARRAYAGG(
+                'records'     VALUE COALESCE(JSON_ARRAYAGG(
                     JSON_OBJECT(
-                        'record_id'        VALUE mr.record_id,
-                        'visit_date'       VALUE TO_CHAR(a.slot_start, 'YYYY-MM-DD HH24:MI'),
-                        'patient_name'     VALUE p.full_name,
-                        'policy_number'    VALUE p.policy_number,
-                        'doctor_name'      VALUE u.full_name,
-                        'specialty'        VALUE sp.specialty_name,
-                        'complaints'       VALUE mr.complaints,
-                        'diagnosis'        VALUE mr.diagnosis,
-                        'prescriptions'    VALUE mr.prescriptions,
-                        'analyses_results' VALUE mr.analyses_results
+                        'record_id'        VALUE q.record_id,
+                        'visit_date'       VALUE q.visit_date,
+                        'patient_name'     VALUE q.patient_name,
+                        'policy_number'    VALUE q.policy_number,
+                        'doctor_name'      VALUE q.doctor_name,
+                        'specialty'        VALUE q.specialty_name,
+                        'complaints'       VALUE q.complaints,
+                        'diagnosis'        VALUE q.diagnosis,
+                        'prescriptions'    VALUE q.prescriptions,
+                        'analyses_results' VALUE q.analyses_results
                         RETURNING CLOB
-                    )
+                    ) ORDER BY q.record_id DESC
                     RETURNING CLOB
-                )
+                ), TO_CLOB('[]')) FORMAT JSON
                 RETURNING CLOB
             ) RETURNING CLOB PRETTY
         )
         INTO v_json_clob
         FROM (
-            SELECT * FROM MEDICAL_RECORDS 
-            ORDER BY record_id DESC 
-            FETCH FIRST 200 ROWS ONLY
-        ) mr
-        JOIN APPOINTMENTS a ON mr.appointment_id = a.appointment_id
-        JOIN PATIENTS p     ON a.patient_id = p.patient_id
-        JOIN DOCTORS d      ON a.doctor_id = d.doctor_id
-        JOIN USERS u        ON d.user_id = u.user_id
-        JOIN SPECIALTIES sp ON d.specialty_id = sp.specialty_id
-        WHERE (p_patient_id IS NULL OR p.patient_id = p_patient_id);
+            SELECT 
+                mr.record_id,
+                TO_CHAR(a.slot_start, 'YYYY-MM-DD HH24:MI') AS visit_date,
+                p.full_name     AS patient_name,
+                p.policy_number AS policy_number,
+                u.full_name     AS doctor_name,
+                sp.specialty_name,
+                mr.complaints,
+                mr.diagnosis,
+                mr.prescriptions,
+                mr.analyses_results
+            FROM MEDICAL_RECORDS mr
+            JOIN APPOINTMENTS a ON mr.appointment_id = a.appointment_id
+            JOIN PATIENTS p     ON a.patient_id = p.patient_id
+            JOIN DOCTORS d      ON a.doctor_id = d.doctor_id
+            JOIN USERS u        ON d.user_id = u.user_id
+            JOIN SPECIALTIES sp ON d.specialty_id = sp.specialty_id
+            WHERE (p_patient_id IS NULL OR p.patient_id = p_patient_id)
+              AND (p_date_from IS NULL OR a.slot_start >= CAST(TRUNC(p_date_from) AS TIMESTAMP))
+              AND (p_date_to IS NULL OR a.slot_start < CAST(TRUNC(p_date_to) + 1 AS TIMESTAMP))
+        ) q;
 
         write_clob_to_file(p_filename, v_json_clob);
     END export_medcards_to_file;
@@ -132,13 +150,14 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
     BEGIN
         MERGE INTO SPECIALTIES sp
         USING (
-            SELECT DISTINCT TRIM(jt.specialty_name) AS specialty_name
+            SELECT MIN(TRIM(jt.specialty_name)) AS specialty_name
             FROM JSON_TABLE(p_json_data, '$.services[*]'
                 COLUMNS (
                     specialty_name VARCHAR2(100) PATH '$.specialty_name'
                 )
             ) jt
-            WHERE jt.specialty_name IS NOT NULL
+            WHERE TRIM(jt.specialty_name) IS NOT NULL
+            GROUP BY UPPER(TRIM(jt.specialty_name))
         ) src
         ON (UPPER(sp.specialty_name) = UPPER(src.specialty_name))
         WHEN NOT MATCHED THEN
@@ -176,8 +195,17 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
         p_filename       IN  VARCHAR2 DEFAULT 'pricelist_export.json',
         p_processed_rows OUT NUMBER
     ) IS
+        v_clob CLOB;
+    BEGIN
+        get_json_file_content(p_filename, v_clob);
+        import_pricelist_from_clob(v_clob, p_processed_rows);
+    END import_pricelist_from_file;
+
+    PROCEDURE get_json_file_content(
+        p_filename  IN  VARCHAR2,
+        p_json_clob OUT CLOB
+    ) IS
         v_bfile       BFILE;
-        v_clob        CLOB;
         v_dest_offset INTEGER := 1;
         v_src_offset  INTEGER := 1;
         v_lang_ctx    INTEGER := DBMS_LOB.DEFAULT_LANG_CTX;
@@ -185,10 +213,10 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
     BEGIN
         v_bfile := BFILENAME('DIR_CLINIC_JSON', p_filename);
         DBMS_LOB.FILEOPEN(v_bfile, DBMS_LOB.FILE_READONLY);
-        DBMS_LOB.CREATETEMPORARY(v_clob, TRUE);
+        DBMS_LOB.CREATETEMPORARY(p_json_clob, TRUE);
 
         DBMS_LOB.LOADCLOBFROMFILE(
-            dest_lob     => v_clob,
+            dest_lob     => p_json_clob,
             src_bfile    => v_bfile,
             amount       => DBMS_LOB.LOBMAXSIZE,
             dest_offset  => v_dest_offset,
@@ -199,16 +227,12 @@ CREATE OR REPLACE PACKAGE BODY PKG_JSON_IO AS
         );
 
         DBMS_LOB.FILECLOSE(v_bfile);
-
-        import_pricelist_from_clob(v_clob, p_processed_rows);
-
-        DBMS_LOB.FREETEMPORARY(v_clob);
     EXCEPTION
         WHEN OTHERS THEN
             IF DBMS_LOB.FILEISOPEN(v_bfile) = 1 THEN
                 DBMS_LOB.FILECLOSE(v_bfile);
             END IF;
             RAISE;
-    END import_pricelist_from_file;
+    END get_json_file_content;
 
 END PKG_JSON_IO;

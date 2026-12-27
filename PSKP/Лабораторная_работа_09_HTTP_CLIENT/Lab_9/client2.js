@@ -11,7 +11,7 @@ const options = {
 };
 
 const req = http.request(options, (res) => {
-    console.log('=== Задание 02 ===');
+    console.log('№2');
     console.log(`Статус: ${res.statusCode}`);
     
     let data = '';

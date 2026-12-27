@@ -8,7 +8,7 @@ const options = {
 };
 
 const req = http.request(options, (res) => {
-    console.log('=== Задание 01 ===');
+    console.log('№1');
     console.log(`Статус: ${res.statusCode}`);
     console.log(`Сообщение к статусу: ${res.statusMessage}`);
     console.log(`IP сервера: ${res.socket.remoteAddress}`);

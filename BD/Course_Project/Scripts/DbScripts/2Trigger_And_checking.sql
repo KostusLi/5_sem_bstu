@@ -1,4 +1,3 @@
--- Триггер 1: Проверка корректности даты рождения пациента
 CREATE OR REPLACE TRIGGER TRG_PATIENTS_BIRT_DATE
 BEFORE INSERT OR UPDATE OF birth_date ON PATIENTS
 FOR EACH ROW
@@ -8,7 +7,6 @@ BEGIN
     END IF;
 END;
 
--- Триггер 2: Контроль создания записи медкарты только для завершённого приёма (COMPLETED)
 CREATE OR REPLACE TRIGGER TRG_MED_RECORDS_CHECK_APP
 BEFORE INSERT ON MEDICAL_RECORDS
 FOR EACH ROW
@@ -25,7 +23,6 @@ BEGIN
 END;
 
 
--- Проверочка
 SELECT object_type, object_name, status 
 FROM user_objects 
 WHERE object_type IN ('TABLE', 'VIEW', 'TRIGGER')

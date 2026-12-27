@@ -15,7 +15,6 @@ using namespace std;
 #define REQUEST_WAIT 10000
 #define SERVICE_MAX  (-600000000LL)
 
-// [З3][З25]
 struct StatsInfo
 {
     volatile LONG total;
@@ -25,7 +24,6 @@ struct StatsInfo
 };
 StatsInfo stats = { 0, 0, 0, 0 };
 
-// [З3][З23]
 struct TalkersCmdEntry { const char* name; TalkersCommand code; };
 
 TalkersCmdEntry TalkersCmd[] =
@@ -53,6 +51,8 @@ int  g_uport = 2000;
 char g_dll[100] = "ServiceLibrary";
 char g_pipe[100] = "Tube";
 char g_ucall[50] = "Hello";
+char g_thost[100] = "127.0.0.1";
+int  g_tport = 2001;
 
 string NowStr()
 {
@@ -64,7 +64,6 @@ string NowStr()
     return b;
 }
 
-// [З19]
 VOID CALLBACK ASStartMessage(ULONG_PTR p)
 {
     Contact* c = (Contact*)p;
@@ -72,7 +71,6 @@ VOID CALLBACK ASStartMessage(ULONG_PTR p)
         << inet_ntoa(c->prms.sin_addr) << ":" << ntohs(c->prms.sin_port) << endl;
 }
 
-// [З19][З20][З25]
 VOID CALLBACK ASFinishMessage(ULONG_PTR p)
 {
     Contact* c = (Contact*)p;
@@ -99,7 +97,6 @@ VOID CALLBACK ASFinishMessage(ULONG_PTR p)
     c->type = Contact::EMPTY;
 }
 
-// [З20]
 VOID CALLBACK ASWTimer(LPVOID p, DWORD lo, DWORD hi)
 {
     Contact* c = (Contact*)p;
@@ -107,6 +104,7 @@ VOID CALLBACK ASWTimer(LPVOID p, DWORD lo, DWORD hi)
     {
         TerminateThread(c->hthread, 1);
         closesocket(c->s);
+        if (c->sp != INVALID_SOCKET) closesocket(c->sp);
         c->SetST(Contact::TIMEOUT, "timeout");
         QueueUserAPC(ASFinishMessage, hAcceptServer, (ULONG_PTR)c);
     }
@@ -122,7 +120,6 @@ int Busy()
     return n;
 }
 
-// [З10][З18][З21]
 bool AcceptCycle(int squirt)
 {
     bool rc = false;
@@ -154,7 +151,6 @@ bool AcceptCycle(int squirt)
     return rc;
 }
 
-// [З9][З24]
 void CommandsCycle(volatile TalkersCommand& cmd)
 {
     int squirt = 0;
@@ -177,7 +173,7 @@ void CommandsCycle(volatile TalkersCommand& cmd)
         case WAIT:
             cmd = GETCOMMAND;
             squirt = 0;
-            g_accepting = false;
+            g_accepting = true;
             waitMode = true;
             break;
         case SHUTDOWN:
@@ -200,20 +196,17 @@ void CommandsCycle(volatile TalkersCommand& cmd)
             squirt = AS_SQUIRT;
             g_accepting = true;
         }
-        // [З9] Sleep(100);
-        if (!AcceptCycle(squirt)) SleepEx(0, TRUE);   // [З10][З19]
+        if (!AcceptCycle(squirt)) SleepEx(0, TRUE);
     }
 }
 
-// [З6][З8]
 DWORD WINAPI AcceptServer(LPVOID pPrm)
 {
     DWORD rc = 0;
     volatile TalkersCommand& cmd = *(volatile TalkersCommand*)pPrm;
-    // [З6] while (true) { cout << "AcceptServer" << endl; Sleep(5000); }
     try
     {
-        hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);   // [З21]
+        hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
         WSADATA wsaData;
         if (WSAStartup(MAKEWORD(2, 0), &wsaData) != 0)
             throw SetErrorMsgText("Startup:", WSAGetLastError());
@@ -245,11 +238,9 @@ DWORD WINAPI AcceptServer(LPVOID pPrm)
     return rc;
 }
 
-// [З16][З17][З18]
 DWORD WINAPI GarbageCleaner(LPVOID pPrm)
 {
     volatile TalkersCommand& cmd = *(volatile TalkersCommand*)pPrm;
-    // [З16] while (true) { cout << "GarbageCleaner" << endl; Sleep(5000); }
     while (cmd != EXIT)
     {
         EnterCriticalSection(&scListContact);
@@ -264,7 +255,6 @@ DWORD WINAPI GarbageCleaner(LPVOID pPrm)
     return 0;
 }
 
-// [З15]
 void RejectContact(Contact* c, const char* text)
 {
     send(c->s, text, (int)strlen(text) + 1, 0);
@@ -273,11 +263,10 @@ void RejectContact(Contact* c, const char* text)
     c->type = Contact::EMPTY;
 }
 
-// [З12][З15][З20]
 void DispatchOne(Contact* c)
 {
     char buf[50];
-    int n = recv(c->s, buf, sizeof(buf) - 1, 0);
+    int n = recv(c->s, buf, sizeof(buf) - 1, MSG_PEEK);
     if (n == SOCKET_ERROR)
     {
         if (WSAGetLastError() == WSAEWOULDBLOCK)
@@ -302,9 +291,13 @@ void DispatchOne(Contact* c)
         return;
     }
     buf[n] = 0;
+    int reqlen = (int)strlen(buf);
+    int consume = reqlen < n ? reqlen + 1 : n;
+    char tmp[50];
+    recv(c->s, tmp, consume, 0);
     cout << "DispatchServer: request '" << buf << "' from " << inet_ntoa(c->prms.sin_addr) << endl;
 
-    HANDLE h = ts(buf, c);
+    HANDLE h = ts(buf, c); //не потеряй
     if (h == NULL)
     {
         RejectContact(c, "ErrorInquiry");
@@ -323,12 +316,10 @@ void DispatchOne(Contact* c)
     ResumeThread(h);
 }
 
-// [З11][З12][З21]
 DWORD WINAPI DispatchServer(LPVOID pPrm)
 {
     volatile TalkersCommand& cmd = *(volatile TalkersCommand*)pPrm;
     while (hEvent == NULL && cmd != EXIT) Sleep(10);
-    // [З11] while (true) { cout << "DispatchServer" << endl; Sleep(5000); }
     while (cmd != EXIT)
     {
         WaitForSingleObjectEx(hEvent, 50, TRUE);
@@ -342,7 +333,6 @@ DWORD WINAPI DispatchServer(LPVOID pPrm)
     return 0;
 }
 
-// [З27]
 bool GetRequestFromClient(SOCKET s, char* name, SOCKADDR_IN* from, int* flen)
 {
     char ibuf[50];
@@ -358,7 +348,6 @@ bool GetRequestFromClient(SOCKET s, char* name, SOCKADDR_IN* from, int* flen)
     return strcmp(ibuf, name) == 0;
 }
 
-// [З27]
 bool PutAnswerToClient(SOCKET s, char* name, SOCKADDR_IN* to, int lto)
 {
     if (sendto(s, name, (int)strlen(name) + 1, 0, (sockaddr*)to, lto) == SOCKET_ERROR)
@@ -366,7 +355,6 @@ bool PutAnswerToClient(SOCKET s, char* name, SOCKADDR_IN* to, int lto)
     return true;
 }
 
-// [З28]
 DWORD WINAPI ResponseServer(LPVOID pPrm)
 {
     volatile TalkersCommand& cmd = *(volatile TalkersCommand*)pPrm;
@@ -418,7 +406,6 @@ string SetPipeError(string msg, DWORD code)
     return msg + to_string((unsigned long)code);
 }
 
-// [З22][З23][З25]
 DWORD WINAPI ConsolePipe(LPVOID pPrm)
 {
     volatile TalkersCommand& cmd = *(volatile TalkersCommand*)pPrm;
@@ -426,9 +413,16 @@ DWORD WINAPI ConsolePipe(LPVOID pPrm)
     try
     {
         string pn = string("\\\\.\\pipe\\") + g_pipe;
+        SECURITY_DESCRIPTOR sd;
+        InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+        SetSecurityDescriptorDacl(&sd, TRUE, NULL, FALSE);
+        SECURITY_ATTRIBUTES sa;
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = &sd;
+        sa.bInheritHandle = FALSE;
         if ((hPipe = CreateNamedPipeA(pn.c_str(), PIPE_ACCESS_DUPLEX,
             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-            1, 512, 512, 0, NULL)) == INVALID_HANDLE_VALUE)
+            1, 512, 512, 0, &sa)) == INVALID_HANDLE_VALUE)
             throw SetPipeError("CreateNamedPipe:", GetLastError());
         bool shuttingDown = false;
         while (cmd != EXIT)
@@ -498,7 +492,6 @@ DWORD WINAPI ConsolePipe(LPVOID pPrm)
     return 0;
 }
 
-// [З5][З7][З14][З29]
 int main(int argc, char* argv[])
 {
     if (argc > 1) g_port = atoi(argv[1]);
@@ -522,6 +515,13 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    typedef void (*TT)(const char*, int);
+    TT tt = (TT)GetProcAddress(st, "TunnelTarget");
+    if (argc > 6) strcpy_s(g_thost, argv[6]);
+    if (argc > 7) g_tport = atoi(argv[7]);
+    if (tt != NULL) tt(g_thost, g_tport);
+    cout << "Tunnel target " << g_thost << ":" << g_tport << endl;
+
     InitializeCriticalSection(&scListContact);
     volatile TalkersCommand cmd = START;
 
@@ -533,7 +533,7 @@ int main(int argc, char* argv[])
 
     SetThreadPriority(hAcceptServer, THREAD_PRIORITY_HIGHEST);
     SetThreadPriority(hDispatchServer, THREAD_PRIORITY_ABOVE_NORMAL);
-    SetThreadPriority(hResponseServer, THREAD_PRIORITY_ABOVE_NORMAL);
+    SetThreadPriority(hResponseServer, THREAD_PRIORITY_ABOVE_NORMAL); // числа приоритетов потоков
     SetThreadPriority(hConsolePipe, THREAD_PRIORITY_NORMAL);
     SetThreadPriority(hGarbageCleaner, THREAD_PRIORITY_LOWEST);
 

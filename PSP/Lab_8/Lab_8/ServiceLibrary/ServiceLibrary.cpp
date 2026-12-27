@@ -7,7 +7,6 @@
 #include "DefineTableService.h"
 #pragma comment(lib, "WS2_32.lib")
 
-// [З26] API обслуживающего потока
 Contact* SvcBegin(LPVOID prm, const char* name)
 {
     Contact* c = (Contact*)prm;
@@ -36,7 +35,6 @@ void SvcEnd(Contact* c, Contact::ST st, const char* msg)
     QueueUserAPC(c->ASFinish, c->hAcceptServer, (ULONG_PTR)c);
 }
 
-// [З13][З26] echo
 DWORD WINAPI EchoServer(LPVOID prm)
 {
     Contact* c = SvcBegin(prm, "EchoServer");
@@ -55,7 +53,6 @@ DWORD WINAPI EchoServer(LPVOID prm)
     return 0;
 }
 
-// [З26] time
 DWORD WINAPI TimeServer(LPVOID prm)
 {
     Contact* c = SvcBegin(prm, "TimeServer");
@@ -79,11 +76,10 @@ DWORD WINAPI TimeServer(LPVOID prm)
         }
     }
     if (n == 0) SvcEnd(c, Contact::FINISH, "ok");
-    else        SvcEnd(c, Contact::ABORT, "recv error");
+    else SvcEnd(c, Contact::ABORT, "recv error");
     return 0;
 }
 
-// [З26] rand
 DWORD WINAPI RandServer(LPVOID prm)
 {
     Contact* c = SvcBegin(prm, "RandServer");
@@ -104,18 +100,106 @@ DWORD WINAPI RandServer(LPVOID prm)
         }
     }
     if (n == 0) SvcEnd(c, Contact::FINISH, "ok");
-    else        SvcEnd(c, Contact::ABORT, "recv error");
+    else SvcEnd(c, Contact::ABORT, "recv error");
     return 0;
 }
 
-// [З13][З26] TableService
+static char g_thost[100] = "127.0.0.1";
+static int  g_tport = 2001;
+
+extern "C" __declspec(dllexport) void TunnelTarget(const char* host, int port)
+{
+    strcpy_s(g_thost, sizeof(g_thost), host);
+    g_tport = port;
+}
+
+static bool SendAll(SOCKET s, const char* buf, int len)
+{
+    int sent = 0;
+    while (sent < len)
+    {
+        int n = send(s, buf + sent, len - sent, 0);
+        if (n == SOCKET_ERROR) return false;
+        sent += n;
+    }
+    return true;
+}
+
+DWORD WINAPI TunnelServer(LPVOID prm)
+{
+    Contact* c = SvcBegin(prm, "TunnelServer");
+    SOCKET t = socket(AF_INET, SOCK_STREAM, NULL);
+    hostent* h = gethostbyname(g_thost);
+    if (t == INVALID_SOCKET || h == NULL)
+    {
+        if (t != INVALID_SOCKET) closesocket(t);
+        SvcEnd(c, Contact::ABORT, "tunnel host");
+        return 1;
+    }
+    SOCKADDR_IN peer;
+    memset(&peer, 0, sizeof(peer));
+    peer.sin_family = AF_INET;
+    peer.sin_port = htons((u_short)g_tport);
+    memcpy(&peer.sin_addr, h->h_addr_list[0], h->h_length);
+    if (connect(t, (sockaddr*)&peer, sizeof(peer)) == SOCKET_ERROR)
+    {
+        closesocket(t);
+        SvcEnd(c, Contact::ABORT, "tunnel connect");
+        return 1;
+    }
+    c->sp = t;
+
+    char buf[512];
+    Contact::ST st = Contact::FINISH;
+    const char* msg = "ok";
+    while (true)
+    {
+        fd_set rd;
+        FD_ZERO(&rd);
+        FD_SET(c->s, &rd);
+        FD_SET(t, &rd);
+        if (select(0, &rd, NULL, NULL, NULL) == SOCKET_ERROR)
+        {
+            st = Contact::ABORT;
+            msg = "select error";
+            break;
+        }
+        if (FD_ISSET(c->s, &rd))
+        {
+            int n = recv(c->s, buf, sizeof(buf), 0);
+            if (n <= 0)
+            {
+                if (n < 0) { st = Contact::ABORT; msg = "client recv"; }
+                break;
+            }
+            printf("Tunnel: client -> server %d bytes\n", n);
+            if (!SendAll(t, buf, n)) { st = Contact::ABORT; msg = "server send"; break; }
+        }
+        if (FD_ISSET(t, &rd))
+        {
+            int n = recv(t, buf, sizeof(buf), 0);
+            if (n <= 0)
+            {
+                if (n < 0) { st = Contact::ABORT; msg = "server recv"; }
+                break;
+            }
+            printf("Tunnel: server -> client %d bytes\n", n);
+            if (!SendAll(c->s, buf, n)) { st = Contact::ABORT; msg = "client send"; break; }
+        }
+    }
+    closesocket(t);
+    c->sp = INVALID_SOCKET;
+    SvcEnd(c, st, msg);
+    return st == Contact::FINISH ? 0 : 1;
+}
+
 BEGIN_TABLESERVICE
 ENTRYSERVICE("echo", EchoServer),
 ENTRYSERVICE("time", TimeServer),
-ENTRYSERVICE("rand", RandServer)
+ENTRYSERVICE("rand", RandServer),
+ENTRYSERVICE("tunnel", TunnelServer)
 END_TABLESERVICE;
 
-// [З13]
 extern "C" __declspec(dllexport) HANDLE SSS(char* id, LPVOID prm)
 {
     HANDLE rc = NULL;
@@ -124,7 +208,7 @@ extern "C" __declspec(dllexport) HANDLE SSS(char* id, LPVOID prm)
     if (i < SIZETS)
     {
         rc = CreateThread(NULL, 0, TABLESERVICE_FN(i), prm, CREATE_SUSPENDED, NULL);
-        if (rc != NULL) SetThreadPriority(rc, THREAD_PRIORITY_NORMAL);   // [З29]
+        if (rc != NULL) SetThreadPriority(rc, THREAD_PRIORITY_NORMAL);
     }
     return rc;
 }

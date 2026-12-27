@@ -1,5 +1,4 @@
 
--- 1. Таблица ролей пользователей (Таблица 3.2)
 CREATE TABLE ROLES (
     role_id   NUMBER(3) GENERATED ALWAYS AS IDENTITY,
     role_name VARCHAR2(30) NOT NULL,
@@ -8,7 +7,6 @@ CREATE TABLE ROLES (
     CONSTRAINT chk_roles_name CHECK (role_name IN ('ADMIN', 'DOCTOR', 'REGISTRAR'))
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 2. Таблица учётных записей сотрудников клиники (Таблица 3.3)
 CREATE TABLE USERS (
     user_id       NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     role_id       NUMBER(3) NOT NULL,
@@ -23,7 +21,6 @@ CREATE TABLE USERS (
     CONSTRAINT chk_users_active CHECK (is_active IN (0, 1))
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 3. Таблица медицинских специальностей (Таблица 3.4)
 CREATE TABLE SPECIALTIES (
     specialty_id   NUMBER(5) GENERATED ALWAYS AS IDENTITY,
     specialty_name VARCHAR2(100) NOT NULL,
@@ -31,7 +28,6 @@ CREATE TABLE SPECIALTIES (
     CONSTRAINT uq_specialties_name UNIQUE (specialty_name) USING INDEX TABLESPACE TS_CLINIC_IDX
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 4. Таблица врачей клиники (Таблица 3.5)
 CREATE TABLE DOCTORS (
     doctor_id    NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     user_id      NUMBER(10) NOT NULL,
@@ -42,7 +38,6 @@ CREATE TABLE DOCTORS (
     CONSTRAINT fk_doctors_specialty FOREIGN KEY (specialty_id) REFERENCES SPECIALTIES (specialty_id)
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 5. Таблица справочника медицинских услуг / прайс-лист (Таблица 3.6 + 3.12)
 CREATE TABLE SERVICES (
     service_id   NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     specialty_id NUMBER(5) NOT NULL,
@@ -54,7 +49,6 @@ CREATE TABLE SERVICES (
     CONSTRAINT chk_services_price CHECK (price >= 0)
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 6. Таблица карточек пациентов (Таблица 3.7)
 CREATE TABLE PATIENTS (
     patient_id    NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     full_name     VARCHAR2(150) NOT NULL,
@@ -66,7 +60,6 @@ CREATE TABLE PATIENTS (
     CONSTRAINT uq_patients_policy UNIQUE (policy_number) USING INDEX TABLESPACE TS_CLINIC_IDX
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 7. Таблица расписания (слотов) и приёмов (Таблица 3.8 + 3.12)
 CREATE TABLE APPOINTMENTS (
     appointment_id NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     doctor_id      NUMBER(10) NOT NULL,
@@ -79,14 +72,13 @@ CREATE TABLE APPOINTMENTS (
     CONSTRAINT fk_appointments_patient FOREIGN KEY (patient_id) REFERENCES PATIENTS (patient_id),
     CONSTRAINT uq_appointments_doc_slot UNIQUE (doctor_id, slot_start) USING INDEX TABLESPACE TS_CLINIC_IDX,
     CONSTRAINT chk_appointments_cabinet CHECK (cabinet_number > 0),
-    CONSTRAINT chk_appointments_status CHECK (status IN ('AVAILABLE', 'BOOKED', 'COMPLETED', 'CANCELLED')),
+    CONSTRAINT chk_appointments_status CHECK (status IN ('AVAILABLE', 'BOOKED', 'COMPLETED', 'CANCELLED', 'NO_SHOW')),
     CONSTRAINT chk_appointments_patient_state CHECK (
         (status IN ('AVAILABLE', 'CANCELLED') AND patient_id IS NULL) OR
-        (status IN ('BOOKED', 'COMPLETED') AND patient_id IS NOT NULL)
+        (status IN ('BOOKED', 'COMPLETED', 'NO_SHOW') AND patient_id IS NOT NULL)
     )
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 8. Таблица оказанных в рамках приёма услуг (Таблица 3.9 + 3.12)
 CREATE TABLE APPOINTMENT_SERVICES (
     appointment_service_id NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     appointment_id         NUMBER(10) NOT NULL,
@@ -101,7 +93,6 @@ CREATE TABLE APPOINTMENT_SERVICES (
     CONSTRAINT chk_app_services_price CHECK (current_price >= 0)
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 9. Таблица записей электронной медицинской карты с типом JSON (Таблица 3.10)
 CREATE TABLE MEDICAL_RECORDS (
     record_id        NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     appointment_id   NUMBER(10) NOT NULL,
@@ -114,7 +105,6 @@ CREATE TABLE MEDICAL_RECORDS (
     CONSTRAINT fk_medical_records_app FOREIGN KEY (appointment_id) REFERENCES APPOINTMENTS (appointment_id)
 ) TABLESPACE TS_CLINIC_DATA;
 
--- 10. Таблица счетов и платежей с виртуальным столбцом (Таблица 3.11 + 3.12)
 CREATE TABLE PAYMENTS (
     payment_id       NUMBER(10) GENERATED ALWAYS AS IDENTITY,
     appointment_id   NUMBER(10) NOT NULL,
@@ -135,11 +125,7 @@ CREATE TABLE PAYMENTS (
     )
 ) TABLESPACE TS_CLINIC_DATA;
 
--- ============================================================================
--- ПРЕДСТАВЛЕНИЯ (VIEWS) ДЛЯ УПРОЩЕНИЯ ДОСТУПА ИЗ ПРОЦЕДУР
--- ============================================================================
 
--- 1. Представление актуального прайс-листа клиники
 CREATE OR REPLACE VIEW V_PRICELIST AS
 SELECT 
     s.service_id,
@@ -150,7 +136,6 @@ SELECT
 FROM SERVICES s
 JOIN SPECIALTIES sp ON s.specialty_id = sp.specialty_id;
 
--- 2. Представление общего расписания врачей
 CREATE OR REPLACE VIEW V_SCHEDULE_DETAILS AS
 SELECT 
     a.appointment_id,
@@ -171,7 +156,6 @@ JOIN USERS u ON d.user_id = u.user_id
 JOIN SPECIALTIES sp ON d.specialty_id = sp.specialty_id
 LEFT JOIN PATIENTS p ON a.patient_id = p.patient_id;
 
--- 3. Представление электронной медицинской карты пациента
 CREATE OR REPLACE VIEW V_PATIENT_MEDICAL_CARD AS
 SELECT 
     mr.record_id,
@@ -195,7 +179,6 @@ JOIN DOCTORS d ON a.doctor_id = d.doctor_id
 JOIN USERS u ON d.user_id = u.user_id
 JOIN SPECIALTIES sp ON d.specialty_id = sp.specialty_id;
 
--- 4. Представление детализации счетов и оплат
 CREATE OR REPLACE VIEW V_BILLING_DETAILS AS
 SELECT 
     pay.payment_id,

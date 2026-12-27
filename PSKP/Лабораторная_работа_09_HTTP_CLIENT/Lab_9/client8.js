@@ -9,11 +9,10 @@ const options = {
 };
 
 const req = http.request(options, (res) => {
-    console.log('=== Задание 08 ===');
+    console.log('№8');
     console.log(`Статус: ${res.statusCode}`);
     
-    // Сохраняем входящий поток в файл
-    const fileStream = fs.createWriteStream('DownloadedFile.txt');
+    const fileStream = fs.createWriteStream('ACDC.txt');
     
     res.on('data', (chunk) => {
         fileStream.write(chunk);
@@ -21,7 +20,7 @@ const req = http.request(options, (res) => {
     
     res.on('end', () => {
         fileStream.end();
-        console.log('Файл DownloadedFile.txt успешно получен и сохранен!');
+        console.log('Файл ACDC.txt успешно получен и сохранен!');
     });
 });
 

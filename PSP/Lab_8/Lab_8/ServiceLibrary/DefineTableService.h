@@ -1,6 +1,6 @@
 #pragma once
 #include <ole.h>
-#include <minwindef.h> // здесь 2 подключения, в которых возможно проблемы, так как добавлены с помощью атоматическиз исправлений
+#include <minwindef.h>
 struct __TableEntry
 {
     char __Id[9];

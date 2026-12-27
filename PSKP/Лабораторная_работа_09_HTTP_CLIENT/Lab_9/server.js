@@ -297,7 +297,7 @@ const server = http.createServer((req, res) => {
 
     //9
     if (method === 'GET' && pathname === '/download') {
-        const filePath = path.join(__dirname, 'MyFile.txt'); // или любой другой файл
+        const filePath = path.join(__dirname, 'ACDC.txt');
         fs.stat(filePath, (err, stats) => {
             if (err) {
                 res.writeHead(404);
@@ -305,8 +305,8 @@ const server = http.createServer((req, res) => {
                 return;
             }
             res.writeHead(200, {
-                'Content-Type': 'application/octet-stream', // Отдаем как файл
-                'Content-Disposition': 'attachment; filename="MyFile.txt"',
+                'Content-Type': 'application/octet-stream',
+                'Content-Disposition': 'attachment; filename="ACDC.txt"',
                 'Content-Length': stats.size
             });
             fs.createReadStream(filePath).pipe(res);

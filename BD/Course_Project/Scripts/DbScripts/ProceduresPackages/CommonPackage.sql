@@ -1,8 +1,6 @@
 CREATE OR REPLACE PACKAGE PKG_COMMON AS
-    -- Функция хэширования пароля алгоритмом SHA-256
     FUNCTION fn_hash_password(p_password IN VARCHAR2) RETURN VARCHAR2;
 
-    -- 1. Авторизация и аутентификация в системе
     PROCEDURE authenticate_user(
         p_login     IN  VARCHAR2,
         p_password  IN  VARCHAR2,
@@ -12,30 +10,34 @@ CREATE OR REPLACE PACKAGE PKG_COMMON AS
         p_doctor_id OUT NUMBER
     );
 
-    -- 2. Смена пароля собственной учётной записи
     PROCEDURE change_password(
         p_user_id      IN NUMBER,
         p_old_password IN VARCHAR2,
         p_new_password IN VARCHAR2
     );
 
-    -- 3. Просмотр актуального справочника медицинских услуг (прайс-листа)
     PROCEDURE get_pricelist(
         p_specialty_id IN  NUMBER DEFAULT NULL,
         p_cursor       OUT SYS_REFCURSOR
     );
 
-    -- 4. Просмотр общего расписания работы врачей клиники
     PROCEDURE get_general_schedule(
         p_date_from    IN  DATE,
         p_date_to      IN  DATE,
         p_specialty_id IN  NUMBER DEFAULT NULL,
         p_doctor_id    IN  NUMBER DEFAULT NULL,
+        p_status       IN  VARCHAR2 DEFAULT NULL,
+        p_cursor       OUT SYS_REFCURSOR
+    );
+
+    PROCEDURE get_specialties(p_cursor OUT SYS_REFCURSOR);
+
+    PROCEDURE get_doctors(
+        p_specialty_id IN  NUMBER DEFAULT NULL,
         p_cursor       OUT SYS_REFCURSOR
     );
 END PKG_COMMON;
-
-
+/
 
 CREATE OR REPLACE PACKAGE BODY PKG_COMMON AS
 
@@ -123,19 +125,64 @@ CREATE OR REPLACE PACKAGE BODY PKG_COMMON AS
         p_date_to      IN  DATE,
         p_specialty_id IN  NUMBER DEFAULT NULL,
         p_doctor_id    IN  NUMBER DEFAULT NULL,
+        p_status       IN  VARCHAR2 DEFAULT NULL,
+        p_cursor       OUT SYS_REFCURSOR
+    ) IS
+        v_now TIMESTAMP := CAST(SYSTIMESTAMP AT TIME ZONE 'Europe/Minsk' AS TIMESTAMP);
+    BEGIN
+        OPEN p_cursor FOR
+            SELECT appointment_id, slot_start, cabinet_number, status,
+                   doctor_id, doctor_name, specialty_id, specialty_name,
+                   patient_id, patient_name, can_cancel,
+                   CASE WHEN status = 'CANCELLED' AND slot_start > v_now
+                        THEN 1 ELSE 0 END AS can_restore,
+                   CASE WHEN can_cancel = 1 AND slot_start <= v_now
+                        THEN 1 ELSE 0 END AS can_mark_no_show
+            FROM (
+                SELECT appointment_id, slot_start, cabinet_number,
+                       CASE WHEN status = 'AVAILABLE' AND slot_start <= v_now
+                            THEN 'EXPIRED' ELSE status END AS status,
+                       doctor_id, doctor_name, specialty_id, specialty_name, patient_id, patient_name,
+                       CASE WHEN status = 'BOOKED' AND NOT EXISTS (
+                                SELECT 1 FROM APPOINTMENT_SERVICES aps
+                                WHERE aps.appointment_id = schedule.appointment_id
+                            )
+                            THEN 1 ELSE 0 END AS can_cancel
+                FROM V_SCHEDULE_DETAILS schedule
+                WHERE slot_start >= CAST(TRUNC(p_date_from) AS TIMESTAMP)
+                  AND slot_start <  CAST(TRUNC(p_date_to) + 1 AS TIMESTAMP)
+                  AND (p_specialty_id IS NULL OR specialty_id = p_specialty_id)
+                  AND (p_doctor_id IS NULL OR doctor_id = p_doctor_id)
+                  AND doctor_active = 1
+            )
+            WHERE p_status IS NULL OR status = UPPER(TRIM(p_status))
+            ORDER BY slot_start, specialty_name, doctor_name
+            FETCH FIRST (CASE WHEN TRUNC(p_date_from) = TRUNC(p_date_to)
+                              THEN 10000 ELSE 200 END) ROWS ONLY;
+    END get_general_schedule;
+
+    PROCEDURE get_specialties(p_cursor OUT SYS_REFCURSOR) IS
+    BEGIN
+        OPEN p_cursor FOR
+            SELECT specialty_id, specialty_name
+            FROM SPECIALTIES
+            ORDER BY specialty_name;
+    END get_specialties;
+
+    PROCEDURE get_doctors(
+        p_specialty_id IN  NUMBER DEFAULT NULL,
         p_cursor       OUT SYS_REFCURSOR
     ) IS
     BEGIN
         OPEN p_cursor FOR
-            SELECT appointment_id, slot_start, cabinet_number, status,
-                   doctor_id, doctor_name, specialty_id, specialty_name
-            FROM V_SCHEDULE_DETAILS
-            WHERE slot_start >= CAST(TRUNC(p_date_from) AS TIMESTAMP)
-              AND slot_start <  CAST(TRUNC(p_date_to) + 1 AS TIMESTAMP)
-              AND (p_specialty_id IS NULL OR specialty_id = p_specialty_id)
-              AND (p_doctor_id IS NULL OR doctor_id = p_doctor_id)
-              AND doctor_active = 1
-            ORDER BY slot_start, specialty_name, doctor_name;
-    END get_general_schedule;
+            SELECT d.doctor_id, u.full_name AS doctor_name, sp.specialty_id, sp.specialty_name
+            FROM DOCTORS d
+            JOIN USERS u ON d.user_id = u.user_id
+            JOIN SPECIALTIES sp ON d.specialty_id = sp.specialty_id
+            WHERE u.is_active = 1
+              AND (p_specialty_id IS NULL OR d.specialty_id = p_specialty_id)
+            ORDER BY sp.specialty_name, u.full_name;
+    END get_doctors;
 
 END PKG_COMMON;
+/

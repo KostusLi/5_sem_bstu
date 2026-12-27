@@ -1,0 +1,9 @@
+Independent run | PID 52976 | page size 4096 | QueryWorkingSetEx
+Full range:   [0x00000252C39D0000, 0x00000252C3AD0000) | 1048576 bytes
+Second half:  [0x00000252C3A50000, 0x00000252C3AD0000) | 524288 bytes
+Step 1 | First half: 0/128 resident | Second half: 0/128 resident
+Step 2 | First half: 0/128 resident | Second half: 0/128 resident
+Step 3 | First half: 0/128 resident | Second half: 128/128 resident
+Step 4 | First half: 0/128 resident | Second half: 128/128 resident
+Step 5 | First half: 0/128 resident | Second half: 0/128 resident
+Step 6 | First half: 0/128 resident | Second half: 0/128 resident

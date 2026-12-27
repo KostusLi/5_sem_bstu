@@ -1,0 +1,18 @@
+Lab-08b | PID = 48604
+Page size: 4096 bytes
+Full range:   [0x0000020361E70000, 0x0000020361F70000) | 1048576 bytes
+Second half:  [0x0000020361EF0000, 0x0000020361F70000) | 524288 bytes
+
+[1/6] Reserved 256 pages.
+Press Enter.
+[2/6] Committed the second half as READWRITE.
+Press Enter.
+Wrote 131072 integers. First = 0, last = 131071.
+[3/6] Filled all 128 committed pages.
+Press Enter.
+[4/6] Changed the second half to READONLY.
+Press Enter.
+[5/6] Decommitted the second half. All 256 pages are reserved.
+Press Enter.
+[6/6] Released the entire region.
+Press Enter.

@@ -10,7 +10,7 @@ const postData = querystring.stringify({
 const options = {
     hostname: 'localhost',
     port: 3000,
-    path: '/formparameter', // Используем эндпоинт из лабы 8, который парсит form-data
+    path: '/formparameter',
     method: 'POST',
     headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -19,7 +19,7 @@ const options = {
 };
 
 const req = http.request(options, (res) => {
-    console.log('=== Задание 03 ===');
+    console.log('№3');
     console.log(`Статус: ${res.statusCode}`);
     
     let data = '';

@@ -1,5 +1,6 @@
 CREATE OR REPLACE PACKAGE PKG_ADMIN AS
-    -- 1.1 Добавление учётной записи сотрудника (врача или регистратора)
+    PROCEDURE extend_schedule(p_doctor_id IN NUMBER DEFAULT NULL);
+
     PROCEDURE add_staff_user(
         p_role_name    IN  VARCHAR2,
         p_login        IN  VARCHAR2,
@@ -10,7 +11,6 @@ CREATE OR REPLACE PACKAGE PKG_ADMIN AS
         p_new_user_id  OUT NUMBER
     );
 
-    -- 1.2 Изменение учётной записи сотрудника
     PROCEDURE update_staff_user(
         p_user_id      IN NUMBER,
         p_full_name    IN VARCHAR2,
@@ -19,14 +19,11 @@ CREATE OR REPLACE PACKAGE PKG_ADMIN AS
         p_is_active    IN NUMBER DEFAULT 1
     );
 
-    -- 1.3 Удаление учётной записи (блокировка без потери истории приёмов)
     PROCEDURE deactivate_staff_user(p_user_id IN NUMBER);
 
-    -- Просмотр списка всех сотрудников и специальностей
     PROCEDURE get_staff_list(p_cursor OUT SYS_REFCURSOR);
     PROCEDURE get_specialties(p_cursor OUT SYS_REFCURSOR);
 
-    -- 2.1 Добавление новой медицинской услуги
     PROCEDURE add_service(
         p_specialty_id IN  NUMBER,
         p_service_name IN  VARCHAR2,
@@ -34,41 +31,87 @@ CREATE OR REPLACE PACKAGE PKG_ADMIN AS
         p_service_id   OUT NUMBER
     );
 
-    -- 2.2 Изменение услуги прайс-листа
     PROCEDURE update_service(
         p_service_id   IN NUMBER,
         p_service_name IN VARCHAR2,
         p_price        IN NUMBER
     );
 
-    -- 2.3 Удаление услуги (если она не использовалась в приёмах)
     PROCEDURE delete_service(p_service_id IN NUMBER);
 
-    -- 3. АНАЛИТИКА 1: Финансовый отчёт о выручке по специальностям и месяцам
     PROCEDURE report_financial_by_specialty(
         p_date_from IN  DATE,
         p_date_to   IN  DATE,
         p_cursor    OUT SYS_REFCURSOR
     );
 
-    -- 4. АНАЛИТИКА 2: Анализ загруженности врачей клиники
     PROCEDURE report_doctor_workload(
         p_date_from IN  DATE,
         p_date_to   IN  DATE,
         p_cursor    OUT SYS_REFCURSOR
     );
 
-    -- 5. АНАЛИТИКА 3: Прогнозирование популярности услуг (тренды год к году)
     PROCEDURE report_service_trends(
         p_year_prev IN  NUMBER,
         p_year_curr IN  NUMBER,
         p_cursor    OUT SYS_REFCURSOR
     );
 END PKG_ADMIN;
-
-
+/
 
 CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
+
+    PROCEDURE extend_schedule(p_doctor_id IN NUMBER DEFAULT NULL) IS
+        v_now TIMESTAMP := CAST(SYSTIMESTAMP AT TIME ZONE 'Europe/Minsk' AS TIMESTAMP);
+        v_today DATE := TRUNC(v_now);
+        v_until DATE := ADD_MONTHS(TRUNC(v_today, 'MM'), 2);
+        v_room APPOINTMENTS.cabinet_number%TYPE;
+        v_role ROLES.role_id%TYPE;
+    BEGIN
+        FOR doc IN (
+            SELECT d.doctor_id
+            FROM DOCTORS d JOIN USERS u ON u.user_id = d.user_id
+            WHERE u.is_active = 1
+              AND (p_doctor_id IS NULL OR d.doctor_id = p_doctor_id)
+            ORDER BY d.doctor_id
+            FOR UPDATE OF d.doctor_id
+        ) LOOP
+            SELECT MAX(cabinet_number) KEEP (DENSE_RANK LAST ORDER BY slot_start)
+            INTO v_room FROM APPOINTMENTS WHERE doctor_id = doc.doctor_id;
+
+            IF v_room IS NULL THEN
+                SELECT role_id INTO v_role FROM ROLES WHERE role_name = 'DOCTOR' FOR UPDATE;
+                SELECT MIN(room_no) INTO v_room
+                FROM (SELECT 200 + LEVEL AS room_no FROM dual CONNECT BY LEVEL <= 799)
+                WHERE room_no NOT IN (
+                    SELECT cabinet_number FROM APPOINTMENTS WHERE cabinet_number >= 201
+                );
+                IF v_room IS NULL THEN
+                    RAISE_APPLICATION_ERROR(-20064, 'Нет свободных кабинетов в диапазоне 201-999.');
+                END IF;
+            END IF;
+
+            INSERT INTO APPOINTMENTS (doctor_id, slot_start, cabinet_number, status)
+            WITH days_grid AS (
+                SELECT v_today + LEVEL - 1 AS work_day
+                FROM dual CONNECT BY LEVEL <= v_until - v_today
+            ), times_grid AS (
+                SELECT NUMTODSINTERVAL(540 + (LEVEL - 1) * 30, 'MINUTE') AS offset_time
+                FROM dual CONNECT BY LEVEL <= 18
+            ), slots AS (
+                SELECT CAST(work_day AS TIMESTAMP) + offset_time AS starts_at
+                FROM days_grid CROSS JOIN times_grid
+                WHERE work_day - TRUNC(work_day, 'IW') < 5
+            )
+            SELECT doc.doctor_id, s.starts_at, v_room, 'AVAILABLE'
+            FROM slots s
+            WHERE s.starts_at > v_now
+              AND NOT EXISTS (
+                  SELECT 1 FROM APPOINTMENTS a
+                  WHERE a.doctor_id = doc.doctor_id AND a.slot_start = s.starts_at
+              );
+        END LOOP;
+    END extend_schedule;
 
     PROCEDURE add_staff_user(
         p_role_name    IN  VARCHAR2,
@@ -80,13 +123,14 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
         p_new_user_id  OUT NUMBER
     ) IS
         v_role_id ROLES.role_id%TYPE;
+        v_doc_id  DOCTORS.doctor_id%TYPE;
     BEGIN
         SELECT role_id INTO v_role_id
         FROM ROLES
         WHERE role_name = UPPER(TRIM(p_role_name));
 
         IF UPPER(TRIM(p_role_name)) = 'DOCTOR' AND p_specialty_id IS NULL THEN
-            RAISE_APPLICATION_ERROR(-20020, 'Для роли DOCTOR необходимо указать специальность (specialty_id).');
+            RAISE_APPLICATION_ERROR(-20020, 'Для роли DOCTOR необходимо указать специальность.');
         END IF;
 
         INSERT INTO USERS (role_id, login, password_hash, full_name, phone, is_active)
@@ -95,7 +139,10 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
 
         IF UPPER(TRIM(p_role_name)) = 'DOCTOR' THEN
             INSERT INTO DOCTORS (user_id, specialty_id)
-            VALUES (p_new_user_id, p_specialty_id);
+            VALUES (p_new_user_id, p_specialty_id)
+            RETURNING doctor_id INTO v_doc_id;
+
+            extend_schedule(v_doc_id);
         END IF;
 
         COMMIT;
@@ -105,6 +152,9 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
         WHEN DUP_VAL_ON_INDEX THEN
             ROLLBACK;
             RAISE_APPLICATION_ERROR(-20022, 'Пользователь с таким логином уже существует.');
+        WHEN OTHERS THEN
+            ROLLBACK;
+            RAISE;
     END add_staff_user;
 
     PROCEDURE update_staff_user(
@@ -131,7 +181,16 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
             WHERE user_id = p_user_id;
         END IF;
 
+        IF p_is_active = 1 THEN
+            FOR doc IN (SELECT doctor_id FROM DOCTORS WHERE user_id = p_user_id) LOOP
+                extend_schedule(doc.doctor_id);
+            END LOOP;
+        END IF;
         COMMIT;
+    EXCEPTION
+        WHEN OTHERS THEN
+            ROLLBACK;
+            RAISE;
     END update_staff_user;
 
     PROCEDURE deactivate_staff_user(p_user_id IN NUMBER) IS
@@ -221,21 +280,31 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
     ) IS
     BEGIN
         OPEN p_cursor FOR
-            SELECT 
+            SELECT /*+ VECTOR_TRANSFORM */
                 sp.specialty_name,
-                TO_CHAR(a.slot_start, 'YYYY-MM') AS report_month,
-                COUNT(pay.payment_id)            AS paid_invoices_count,
-                SUM(pay.amount)                  AS gross_amount,
-                SUM(pay.final_amount)            AS net_revenue,
-                ROUND(AVG(pay.final_amount), 2)  AS avg_check
-            FROM PAYMENTS pay
-            JOIN APPOINTMENTS a ON pay.appointment_id = a.appointment_id
-            JOIN DOCTORS d      ON a.doctor_id = d.doctor_id
-            JOIN SPECIALTIES sp ON d.specialty_id = sp.specialty_id
-            WHERE pay.status = 'PAID'
-              AND a.slot_start >= CAST(TRUNC(p_date_from) AS TIMESTAMP)
-              AND a.slot_start <  CAST(TRUNC(p_date_to) + 1 AS TIMESTAMP)
-            GROUP BY sp.specialty_name, TO_CHAR(a.slot_start, 'YYYY-MM')
+                agg.yr || '-' || LPAD(agg.mn, 2, '0') AS report_month,
+                agg.paid_invoices_count,
+                agg.gross_amount,
+                agg.net_revenue,
+                agg.avg_check
+            FROM (
+                SELECT 
+                    d.specialty_id,
+                    EXTRACT(YEAR FROM a.slot_start)  AS yr,
+                    EXTRACT(MONTH FROM a.slot_start) AS mn,
+                    COUNT(pay.payment_id)            AS paid_invoices_count,
+                    SUM(pay.amount)                  AS gross_amount,
+                    SUM(pay.final_amount)            AS net_revenue,
+                    ROUND(AVG(pay.final_amount), 2)  AS avg_check
+                FROM PAYMENTS pay
+                JOIN APPOINTMENTS a ON pay.appointment_id = a.appointment_id
+                JOIN DOCTORS d      ON a.doctor_id = d.doctor_id
+                WHERE pay.status = 'PAID'
+                  AND a.slot_start >= CAST(TRUNC(p_date_from) AS TIMESTAMP)
+                  AND a.slot_start <  CAST(TRUNC(p_date_to) + 1 AS TIMESTAMP)
+                GROUP BY d.specialty_id, EXTRACT(YEAR FROM a.slot_start), EXTRACT(MONTH FROM a.slot_start)
+            ) agg
+            JOIN SPECIALTIES sp ON agg.specialty_id = sp.specialty_id
             ORDER BY report_month DESC, net_revenue DESC;
     END report_financial_by_specialty;
 
@@ -251,11 +320,11 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
                 u.full_name AS doctor_name,
                 sp.specialty_name,
                 COUNT(a.appointment_id) AS total_slots,
-                SUM(CASE WHEN a.status IN ('BOOKED', 'COMPLETED') THEN 1 ELSE 0 END) AS busy_slots,
+                SUM(CASE WHEN a.status IN ('BOOKED', 'COMPLETED', 'NO_SHOW') THEN 1 ELSE 0 END) AS busy_slots,
                 SUM(CASE WHEN a.status = 'COMPLETED' THEN 1 ELSE 0 END)              AS completed_slots,
                 SUM(CASE WHEN a.status = 'AVAILABLE' THEN 1 ELSE 0 END)              AS free_slots,
                 ROUND(
-                    SUM(CASE WHEN a.status IN ('BOOKED', 'COMPLETED') THEN 1 ELSE 0 END) * 100.0 /
+                    SUM(CASE WHEN a.status IN ('BOOKED', 'COMPLETED', 'NO_SHOW') THEN 1 ELSE 0 END) * 100.0 /
                     NULLIF(COUNT(a.appointment_id), 0), 2
                 ) AS workload_percent
             FROM DOCTORS d
@@ -284,11 +353,11 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
                     SUM(CASE WHEN EXTRACT(YEAR FROM a.slot_start) = p_year_curr THEN aps.quantity ELSE 0 END) AS qty_curr_year,
                     SUM(CASE WHEN EXTRACT(YEAR FROM a.slot_start) = p_year_curr THEN aps.quantity * aps.current_price ELSE 0 END) AS revenue_curr_year
                 FROM SERVICES s
-                JOIN SPECIALTIES sp           ON s.specialty_id = sp.specialty_id
+                JOIN SPECIALTIES sp                ON s.specialty_id = sp.specialty_id
                 LEFT JOIN APPOINTMENT_SERVICES aps ON s.service_id = aps.service_id
-                LEFT JOIN APPOINTMENTS a      ON aps.appointment_id = a.appointment_id
-                                             AND a.status = 'COMPLETED'
-                                             AND EXTRACT(YEAR FROM a.slot_start) IN (p_year_prev, p_year_curr)
+                LEFT JOIN APPOINTMENTS a           ON aps.appointment_id = a.appointment_id
+                                                  AND a.status = 'COMPLETED'
+                                                  AND EXTRACT(YEAR FROM a.slot_start) IN (p_year_prev, p_year_curr)
                 GROUP BY s.service_id, s.service_name, sp.specialty_name
             )
             SELECT 
@@ -312,3 +381,4 @@ CREATE OR REPLACE PACKAGE BODY PKG_ADMIN AS
     END report_service_trends;
 
 END PKG_ADMIN;
+/

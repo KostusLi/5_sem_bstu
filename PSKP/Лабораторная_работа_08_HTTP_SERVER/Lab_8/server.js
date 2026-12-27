@@ -27,7 +27,7 @@ const server = http.createServer((req, res) => {
     if (method === 'GET' && pathname.startsWith('/connection/set=')) {
         const setValue = pathname.split('=')[1];
         server.keepAliveTimeout = parseInt(setValue);
-        res.end(`Установлено новое значение параметра KeepAliveTimeout=${setValue}`);
+        res.end(`Новый KeepAliveTimeout=${setValue}`);
         return;
     }
 

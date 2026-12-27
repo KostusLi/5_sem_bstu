@@ -2,10 +2,10 @@ const http = require('http');
 const fs = require('fs');
 
 const boundary = '----MyBoundary987654321';
-const fileContent = fs.readFileSync('MyFile.png'); // Файл должен существовать
+const fileContent = fs.readFileSync('Sunset.png');
 
 const header = `--${boundary}\r\n`;
-const contentDisposition = `Content-Disposition: form-data; name="file"; filename="MyFile.png"\r\n`;
+const contentDisposition = `Content-Disposition: form-data; name="file"; filename="Sunset.png"\r\n`;
 const contentType = `Content-Type: image/png\r\n\r\n`;
 const footer = `\r\n--${boundary}--\r\n`;
 
@@ -28,7 +28,7 @@ const options = {
 };
 
 const req = http.request(options, (res) => {
-    console.log('=== Задание 07 ===');
+    console.log('№7');
     console.log(`Статус: ${res.statusCode}`);
     
     let data = '';

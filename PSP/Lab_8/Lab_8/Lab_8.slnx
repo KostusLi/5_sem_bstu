@@ -3,9 +3,14 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="ClientEcho/ClientEcho.vcxproj" Id="3e4744ae-422b-4338-bd1a-bd51cc488554" />
   <Project Path="ClientNP/ClientNP.vcxproj" Id="dfca73de-3e46-42af-ba26-00441d155322" />
+  <Project Path="ClientRand/ClientRand.vcxproj" Id="982d299d-faf8-4a7a-a302-8ce660c16609" />
   <Project Path="ClientT/ClientT.vcxproj" Id="998c37fa-e5e5-4aa9-849c-d052097a786a" />
+  <Project Path="ClientTime/ClientTime.vcxproj" Id="b53f2650-78d9-41e9-b1da-1fb5a4dfd966" />
+  <Project Path="ClientTunnel/ClientTunnel.vcxproj" Id="0fdda0f8-c42c-4e34-90cc-f0798caabc55" />
   <Project Path="ClientTy/ClientTy.vcxproj" Id="faf9effd-98d1-4a92-ac10-7144213863b3" />
   <Project Path="ConcurrentServer/ConcurrentServer.vcxproj" Id="dd827cca-4184-4e72-bda1-81b4d7d4fa14" />
+  <Project Path="RConsole/RConsole.vcxproj" Id="38b52d47-0127-426c-946f-887753069a74" />
   <Project Path="ServiceLibrary/ServiceLibrary.vcxproj" Id="99ab72de-1bbc-409b-aa00-511f12777dce" />
 </Solution>

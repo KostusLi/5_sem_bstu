@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="Lab-08-Simulator/Lab-08-Simulator.vcxproj" />
+  <Project Path="Lab-08a/Lab-08a.vcxproj" />
+  <Project Path="Lab-08b/Lab-08b.vcxproj" />
+  <Project Path="Lab_08c/Lab_08c.vcxproj" />
+</Solution>

@@ -15,6 +15,7 @@ struct Contact
     enum ST { WORK, ABORT, TIMEOUT, FINISH } sthread;
 
     SOCKET      s;
+    SOCKET      sp;
     SOCKADDR_IN prms;
     int         lprms;
     HANDLE      hthread;
@@ -34,6 +35,7 @@ struct Contact
         type = t;
         sthread = WORK;
         s = INVALID_SOCKET;
+        sp = INVALID_SOCKET;
         hthread = NULL;
         htimer = NULL;
         hAcceptServer = NULL;
